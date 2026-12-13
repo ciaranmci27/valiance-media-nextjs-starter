@@ -160,3 +160,7 @@ jspm_packages/
 /src/lib/seo/sitemap/generated-sitemap-routes.json
 
 /tasks*
+.claude/worktrees/
+**/tasks/todo.md
+**/tasks/lessons.md
+**/tasks/scratch/
