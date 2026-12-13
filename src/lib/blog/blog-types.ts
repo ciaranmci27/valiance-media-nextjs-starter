@@ -34,6 +34,8 @@ export interface BlogPost {
   };
 }
 
+export type BlogSummary = Omit<BlogPost, 'content'>;
+
 export interface BlogCategory {
   slug: string;
   name: string;

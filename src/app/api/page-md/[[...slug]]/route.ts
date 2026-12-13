@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import crypto from 'crypto';
+import { isReservedPage } from '@/lib/llms/page-path';
 import { getSiteUrl } from '@/lib/seo/site-url';
 import { getLlmsSettings } from '@/lib/seo/llms-settings';
 import { loadPageSeoConfig } from '@/lib/seo/page-seo-utils';
@@ -23,26 +24,11 @@ interface RouteContext {
 export const dynamic = 'force-dynamic';
 const CACHE_MAX_AGE = 3600;
 
-// Path prefixes that are not user-facing pages and must never be served as
-// markdown. Matches the same intent as the sitemap exclusion lists.
-const RESERVED_PREFIXES = ['api', 'admin', '_next', 'auth', 'login', 'signup', 'reset-password', 'confirm-email'];
-const RESERVED_EXACT = new Set(['robots.txt', 'sitemap', 'sitemap.xml', 'llms.txt']);
-
 function notFound() {
   return new Response('Not found', {
     status: 404,
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
   });
-}
-
-function isReserved(slugSegments: string[]): boolean {
-  if (slugSegments.length === 0) return false;
-  const head = slugSegments[0];
-  if (RESERVED_PREFIXES.includes(head)) return true;
-  if (RESERVED_EXACT.has(head)) return true;
-  // Blog has its own dedicated `.md` surface at /api/blog-md.
-  if (head === 'blog') return true;
-  return false;
 }
 
 export async function GET(req: NextRequest, ctx: RouteContext) {
@@ -57,7 +43,7 @@ export async function GET(req: NextRequest, ctx: RouteContext) {
   const isHomePage = rawSlug.length === 0 || (rawSlug.length === 1 && rawSlug[0] === 'index');
   const slugSegments = isHomePage ? [] : rawSlug;
 
-  if (isReserved(slugSegments)) return notFound();
+  if (isReservedPage(slugSegments)) return notFound();
 
   const pagePath = isHomePage ? '/' : `/${slugSegments.join('/')}`;
   const pageSlug = isHomePage ? 'home' : slugSegments.join('/');

@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { PageWrapper } from '@/components/layout/PageWrapper';
 import { BlogCard } from '@/components/blog/BlogCard';
-import { loadPostsByCategory, cachedLoadCategories, cachedLoadPost, cachedLoadBlogPosts } from '@/lib/blog/blog-utils';
+import { loadPostsByCategory, cachedLoadCategories, cachedLoadPost, cachedPublicPosts } from '@/lib/blog/blog-utils';
 import Link from 'next/link';
 import { seoConfig } from '@/lib/seo/config';
 
@@ -13,14 +13,10 @@ interface CategoryPageProps {
   }>;
 }
 
-// Only categories and posts that exist at build time; anything else is a
-// plain 404 instead of an attempted render
-export const dynamicParams = false;
-
 // Generate static params for all categories and single posts
 export async function generateStaticParams() {
-  const categories = await cachedLoadCategories();
-  const posts = await cachedLoadBlogPosts();
+  const posts = await cachedPublicPosts();
+  const categories = await cachedLoadCategories(posts);
   
   // Generate params for categories
   const categoryParams = categories.map((category) => ({
@@ -81,10 +77,7 @@ export default async function CategoryOrPostPage({ params }: CategoryPageProps) 
   const category = categories.find(cat => cat.slug === resolvedParams.category);
   if (category) {
     // It's a category page - show category listing
-    const [posts, allCategories] = await Promise.all([
-      loadPostsByCategory(resolvedParams.category),
-      cachedLoadCategories(),
-    ]);
+    const posts = await loadPostsByCategory(resolvedParams.category);
     
     return (
       <PageWrapper className="py-8 sm:py-12 lg:py-16">
@@ -108,7 +101,7 @@ export default async function CategoryOrPostPage({ params }: CategoryPageProps) 
           >
             All Posts
           </Link>
-          {allCategories.map((cat) => (
+          {categories.map((cat) => (
             <Link
               key={cat.slug}
               href={`/blog/${cat.slug}`}
@@ -127,7 +120,7 @@ export default async function CategoryOrPostPage({ params }: CategoryPageProps) 
         {posts.length > 0 ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
             {posts.map((post) => (
-              <BlogCard key={post.slug} post={post} showCategoryLink={false} categories={allCategories} />
+              <BlogCard key={post.slug} post={post} showCategoryLink={false} categories={categories} />
             ))}
           </div>
         ) : (

@@ -1,22 +1,20 @@
-'use client';
-
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { BlogPost, BlogCategory } from '@/lib/blog/blog-types';
+import type { BlogSummary, BlogCategory } from '@/lib/blog/blog-types';
 
 interface BlogCardProps {
-  post: BlogPost;
+  post: BlogSummary;
   featured?: boolean;
   showCategoryLink?: boolean;
   categories?: BlogCategory[];
 }
 
 export function BlogCard({ post, featured = false, showCategoryLink = true, categories = [] }: BlogCardProps) {
-  const CardContent = () => (
+  const content = (
     <>
       {post.image && (
-        <div className={`relative overflow-hidden ${featured ? 'aspect-w-16 aspect-h-9' : 'aspect-w-16 aspect-h-9'}`}>
+        <div className="relative overflow-hidden aspect-w-16 aspect-h-9">
           <Image
             src={post.image}
             alt={post.imageAlt || post.title}
@@ -105,11 +103,7 @@ export function BlogCard({ post, featured = false, showCategoryLink = true, cate
       <article className={`bg-surface-elevated rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 h-full ${
         featured ? 'lg:grid lg:grid-cols-2' : ''
       }`}>
-        {featured ? (
-          <CardContent />
-        ) : (
-          <CardContent />
-        )}
+        {content}
       </article>
     </Link>
   );

@@ -3,7 +3,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { cache } from 'react';
-import { BlogPost, BlogCategory } from './blog-types';
+import type { BlogPost, BlogCategory, BlogSummary } from './blog-types';
 
 // Load category metadata from .config.json file
 async function loadCategoryMetadata(categoryPath: string, slug: string): Promise<BlogCategory> {
@@ -26,151 +26,111 @@ async function loadCategoryMetadata(categoryPath: string, slug: string): Promise
   }
 }
 
-// Load categories from individual .config.json files
-export async function loadCategoriesWithPosts(): Promise<BlogCategory[]> {
-  const blogContentDir = path.join(process.cwd(), 'public', 'blog-content');
-  const categoriesDir = path.join(blogContentDir, 'categories');
-
+async function categoryFolders(root: string): Promise<string[]> {
   try {
-    await fs.access(categoriesDir);
-  } catch {
-    return [];
-  }
-
-  const categories: BlogCategory[] = [];
-  const categoryFolders = await fs.readdir(categoriesDir);
-
-  for (const folder of categoryFolders) {
-    const categoryPath = path.join(categoriesDir, folder);
-    const stat = await fs.stat(categoryPath);
-
-    if (stat.isDirectory()) {
-      // Count posts in this category (excluding .config.json)
-      const posts = (await fs.readdir(categoryPath)).filter(file =>
-        file.endsWith('.json') && !file.startsWith('.')
-      );
-      const postCount = posts.length;
-
-      if (postCount > 0) {
-        categories.push(await loadCategoryMetadata(categoryPath, folder));
-      }
-    }
-  }
-
-  return categories.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-// Load ALL categories (including empty ones) - useful for admin dashboard
-export async function loadAllCategories(): Promise<BlogCategory[]> {
-  const blogContentDir = path.join(process.cwd(), 'public', 'blog-content');
-  const categoriesDir = path.join(blogContentDir, 'categories');
-
-  try {
-    await fs.access(categoriesDir);
-  } catch {
-    return [];
-  }
-
-  const categories: BlogCategory[] = [];
-  const categoryFolders = await fs.readdir(categoriesDir);
-
-  for (const folder of categoryFolders) {
-    const categoryPath = path.join(categoriesDir, folder);
-    const stat = await fs.stat(categoryPath);
-
-    if (stat.isDirectory()) {
-      categories.push(await loadCategoryMetadata(categoryPath, folder));
-    }
-  }
-
-  return categories.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-// Load all blog posts
-export async function loadBlogPosts(): Promise<BlogPost[]> {
-  const blogContentDir = path.join(process.cwd(), 'public', 'blog-content');
-  const posts: BlogPost[] = [];
-
-  try {
-    await fs.access(blogContentDir);
-  } catch {
-    return posts;
-  }
-
-  // Load posts from categories
-  const categoriesDir = path.join(blogContentDir, 'categories');
-  try {
-    await fs.access(categoriesDir);
-    const categories = await fs.readdir(categoriesDir);
-
-    for (const category of categories) {
-      const categoryPath = path.join(categoriesDir, category);
-      const stat = await fs.stat(categoryPath);
-
-      if (stat.isDirectory()) {
-        const postFiles = (await fs.readdir(categoryPath)).filter(file => file.endsWith('.json'));
-
-        for (const postFile of postFiles) {
-          // Skip config files
-          if (postFile.startsWith('.')) continue;
-
-          try {
-            const postPath = path.join(categoryPath, postFile);
-            const postData = JSON.parse(await fs.readFile(postPath, 'utf-8'));
-            const slug = postFile.replace('.json', '');
-
-            posts.push({
-              ...postData,
-              slug,
-              category,
-              readingTime: calculateReadingTime(postData.content)
-            });
-          } catch (error) {
-            console.error(`Error loading post ${postFile}:`, error);
-          }
-        }
-      }
-    }
-  } catch {
-    // No categories directory
-  }
-
-  // Load root-level posts (no category)
-  try {
-    const rootFiles = (await fs.readdir(blogContentDir)).filter(file =>
-      file.endsWith('.json') && file !== 'categories.json'
-    );
-
-    for (const file of rootFiles) {
-      try {
-        const postPath = path.join(blogContentDir, file);
-        const postData = JSON.parse(await fs.readFile(postPath, 'utf-8'));
-        const slug = file.replace('.json', '');
-
-        posts.push({
-          ...postData,
-          slug,
-          readingTime: calculateReadingTime(postData.content)
-        });
-      } catch (error) {
-        console.error(`Error loading root post ${file}:`, error);
-      }
-    }
+    const entries = await fs.readdir(path.join(root, 'categories'), { withFileTypes: true });
+    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
   } catch (error) {
-    console.error('Error reading root blog directory:', error);
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
   }
-
-  return posts.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 }
 
-// Load posts by category
-export async function loadPostsByCategory(categorySlug: string): Promise<BlogPost[]> {
-  const allPosts = await loadBlogPosts();
-  return allPosts.filter(post => post.category === categorySlug);
+async function readCategories(visible?: Set<string | undefined>): Promise<BlogCategory[]> {
+  const root = path.join(process.cwd(), 'public', 'blog-content');
+  const folders = await categoryFolders(root);
+  const categories = await Promise.all(folders
+    .filter(slug => !visible || visible.has(slug))
+    .map(slug => loadCategoryMetadata(path.join(root, 'categories', slug), slug)));
+  return categories.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function loadCategoriesWithPosts(summaries?: BlogSummary[]) {
+  const posts = summaries ?? await cachedLoadBlogSummaries();
+  return readCategories(new Set(posts.filter(p => !p.draft).map(p => p.category)));
+}
+
+export function loadAllCategories() {
+  return readCategories();
+}
+
+function isPostFile(file: string) {
+  return file.endsWith('.json') && !file.startsWith('.');
+}
+
+async function readSummaries(onIncomplete?: () => void): Promise<BlogSummary[]> {
+  const root = path.join(process.cwd(), 'public', 'blog-content');
+  const folders = await categoryFolders(root);
+  const groups = await Promise.all([...folders, undefined].map(async category => {
+    const dir = category ? path.join(root, 'categories', category) : root;
+    try {
+      const files = await fs.readdir(dir);
+      return files.filter(file => isPostFile(file) && (category || file !== 'categories.json'))
+        .map(file => ({ dir, file, category }));
+    } catch (error) {
+      if (!category && (error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }));
+
+  // Limit open files and discard each body as soon as its reading time is known.
+  const files = groups.flat();
+  const summaries: BlogSummary[] = [];
+  let readError: unknown;
+  const batchSize = 16;
+  for (let i = 0; i < files.length; i += batchSize) {
+    const batch = await Promise.all(files.slice(i, i + batchSize).map(async ({ dir, file, category }) => {
+      let json: string;
+      try {
+        json = await fs.readFile(path.join(dir, file), 'utf-8');
+      } catch (error) {
+        readError = error;
+        return null;
+      }
+      try {
+        const { content, ...fields }: BlogPost = JSON.parse(json);
+        return {
+          ...fields,
+          slug: file.slice(0, -5),
+          category: category ?? fields.category,
+          readingTime: calculateReadingTime(content),
+        };
+      } catch (error) {
+        console.error(`Error loading post ${file}:`, error);
+        return null;
+      }
+    }));
+    for (const summary of batch) if (summary) summaries.push(summary);
+  }
+  // Keep readable posts available. Retry incomplete indexes on the next request.
+  if (readError) {
+    if (!summaries.length) throw readError;
+    onIncomplete?.();
+  }
+  return summaries.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+}
+
+// Vercel serves immutable files until the next deployment. Local editors can
+// change files in place, so they only use the request-scoped React cache.
+let deployedSummaries: Promise<BlogSummary[]> | undefined;
+export function loadBlogSummaries(): Promise<BlogSummary[]> {
+  if (process.env.NODE_ENV !== 'production' || process.env.VERCEL !== '1') return readSummaries();
+  const clear = () => { deployedSummaries = undefined; };
+  return deployedSummaries ??= readSummaries(clear).catch(error => {
+    clear();
+    throw error;
+  });
+}
+
+export async function loadPostsByCategory(categorySlug: string): Promise<BlogSummary[]> {
+  const summaries = await cachedPublicPosts();
+  return summaries.filter(post => post.category === categorySlug);
 }
 
 // Load a single post
 export async function loadPost(slug: string, category?: string): Promise<BlogPost | null> {
+  // New slugs can be served between builds. Only accept a single path segment.
+  if ([slug, category].some(part => part !== undefined && (!part || part.startsWith('.') || /[/\\\0]/.test(part)))) return null;
   const blogContentDir = path.join(process.cwd(), 'public', 'blog-content');
 
   // If category is specified, look in that category folder
@@ -252,8 +212,8 @@ function calculateReadingTime(content: string): number {
 }
 
 // Get related posts
-export async function getRelatedPosts(currentPost: BlogPost, limit: number = 3): Promise<BlogPost[]> {
-  const allPosts = await loadBlogPosts();
+export async function getRelatedPosts(currentPost: BlogSummary, limit: number = 3): Promise<BlogSummary[]> {
+  const allPosts = await cachedPublicPosts();
 
   return allPosts
     .filter(post =>
@@ -266,7 +226,9 @@ export async function getRelatedPosts(currentPost: BlogPost, limit: number = 3):
 
 // React.cache() wrappers for request-level deduplication
 // These ensure the same data is loaded only once per server render pass
-export const cachedLoadBlogPosts = cache(loadBlogPosts);
+export const cachedLoadBlogSummaries = cache(loadBlogSummaries);
+// Drafts retain direct, noindex preview links but never appear in public lists.
+export const cachedPublicPosts = cache(async () => (await cachedLoadBlogSummaries()).filter(post => !post.draft));
 export const cachedLoadCategories = cache(loadCategoriesWithPosts);
 export const cachedLoadPost = cache(loadPost);
 export const cachedGetRelatedPosts = cache(getRelatedPosts);

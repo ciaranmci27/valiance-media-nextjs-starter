@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { loadBlogPosts } from '@/lib/blog/blog-utils';
+import { loadBlogSummaries } from '@/lib/blog/blog-utils';
 import { requireAuth } from '@/lib/admin/require-auth';
 
 export async function GET() {
@@ -7,7 +7,7 @@ export async function GET() {
   if (!auth.authenticated) return auth.response;
 
   try {
-    const posts = await loadBlogPosts();
+    const posts = await loadBlogSummaries();
     
     return NextResponse.json({ 
       posts: posts.map(post => ({

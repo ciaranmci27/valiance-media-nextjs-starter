@@ -139,13 +139,14 @@ async function scanDirectoryForPages(dir: string, basePath: string = ''): Promis
 }
 
 // Get all pages from configuration file
-export async function getAllPages(): Promise<PageListItem[]> {
+export async function getAllPages({ enrich = true } = {}): Promise<PageListItem[]> {
   try {
     // In production, use the static pages-config.json
     // In development, always scan the filesystem dynamically
     if (process.env.NODE_ENV === 'production' && fsSync.existsSync(PAGES_CONFIG_PATH)) {
       const configContent = await fs.readFile(PAGES_CONFIG_PATH, 'utf-8');
       const config = JSON.parse(configContent);
+      if (!enrich) return config.pages;
       
       // Enrich with SEO config data if available
       const enrichedPages = await Promise.all(config.pages.map(async (page: PageListItem) => {

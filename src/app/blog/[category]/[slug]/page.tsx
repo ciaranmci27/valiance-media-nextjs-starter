@@ -2,7 +2,7 @@ import React from 'react';
 import { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { BlogLayout } from '@/components/blog/BlogLayout';
-import { cachedLoadPost, cachedLoadBlogPosts, cachedGetRelatedPosts, cachedLoadCategories } from '@/lib/blog/blog-utils';
+import { cachedLoadPost, cachedPublicPosts, cachedGetRelatedPosts } from '@/lib/blog/blog-utils';
 import { seoConfig } from '@/lib/seo/config';
 import { getLlmsSettings } from '@/lib/seo/llms-settings';
 
@@ -13,14 +13,9 @@ interface BlogPostPageProps {
   }>;
 }
 
-// Only categories and posts that exist at build time; anything else is a
-// plain 404 instead of an attempted render
-export const dynamicParams = false;
-
 // Generate static params for all blog posts with categories
 export async function generateStaticParams() {
-  const posts = await cachedLoadBlogPosts();
-  const categories = await cachedLoadCategories();
+  const posts = await cachedPublicPosts();
   
   const params = [];
   

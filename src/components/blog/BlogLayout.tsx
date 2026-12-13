@@ -1,23 +1,21 @@
-'use client';
-
-import React, { useMemo } from 'react';
+import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import DOMPurify from 'isomorphic-dompurify';
 import { PageWrapper } from '@/components/layout/PageWrapper';
-import { BlogPost } from '@/lib/blog/blog-types';
+import type { BlogPost, BlogSummary } from '@/lib/blog/blog-types';
 
 interface BlogLayoutProps {
   post: BlogPost;
-  relatedPosts?: BlogPost[];
+  relatedPosts?: BlogSummary[];
   useFullUrl?: boolean;
 }
 
 export function BlogLayout({ post, relatedPosts = [], useFullUrl = false }: BlogLayoutProps) {
-  const sanitizedContent = useMemo(() => DOMPurify.sanitize(post.content, {
+  const sanitizedContent = DOMPurify.sanitize(post.content, {
     ADD_TAGS: ['iframe'],
     ADD_ATTR: ['allow', 'allowfullscreen', 'frameborder', 'scrolling', 'target'],
-  }), [post.content]);
+  });
 
   return (
     <PageWrapper className="py-8 sm:py-12 lg:py-16">

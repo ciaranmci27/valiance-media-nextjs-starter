@@ -2,9 +2,7 @@ import { NextResponse } from 'next/server';
 import { seoConfig } from '@/lib/seo/config';
 import { getSiteUrl } from '@/lib/seo/site-url';
 import { getLlmsSettings } from '@/lib/seo/llms-settings';
-import { getAllPages } from '@/lib/pages/page-utils-server';
-import { loadPageSeoConfig } from '@/lib/seo/page-seo-utils';
-import { cachedLoadBlogPosts } from '@/lib/blog/blog-utils';
+import { loadLlmsPages, loadLlmsPosts } from '@/lib/llms/index-pages';
 
 // Served at /llms.txt. Dynamic so the admin master toggle and per-page
 // exclusions apply instantly without a rebuild — the Cache-Control headers
@@ -38,61 +36,17 @@ export async function GET() {
     lines.push('');
   }
 
-  // Pages section: everything the sitemap would emit, minus per-page opt-outs.
-  const allPages = await getAllPages();
-  const pageEntries: { title: string; url: string; description: string }[] = [];
-
-  for (const page of allPages) {
-    if (page.isDynamicRoute) continue;
-    if (page.draft) continue;
-    // Client components have no server-rendered content for the .md route to
-    // extract, so skip them in the index rather than advertise a 404.
-    if (page.isClientComponent) continue;
-
-    const lookupSlug = page.isHomePage ? '' : page.slug;
-    const pageSeoPath = lookupSlug === '' ? '/' : `/${lookupSlug}`;
-    const config = await loadPageSeoConfig(pageSeoPath);
-
-    if (config?.seo?.noIndex) continue;
-    if (config?.sitemap?.exclude) continue;
-    if (config?.llms?.exclude) continue;
-
-    const title = config?.seo?.title || page.title || siteName;
-    const description = config?.seo?.description || '';
-    // Link AI crawlers at the markdown sibling, not the HTML page. They
-    // follow these links to harvest clean content. Home page uses
-    // `/index.md` since `/.md` is a malformed URL.
-    const url = page.isHomePage
-      ? `${siteUrl}/index.md`
-      : `${siteUrl}/${page.slug}.md`;
-
-    pageEntries.push({
-      title: escapeInline(title),
-      url,
-      description: escapeInline(description),
-    });
-  }
+  const [pageEntries, visiblePosts] = await Promise.all([loadLlmsPages(), loadLlmsPosts()]);
 
   if (pageEntries.length > 0) {
     lines.push('## Pages');
     lines.push('');
     for (const entry of pageEntries) {
-      const tail = entry.description ? `: ${entry.description}` : '';
-      lines.push(`- [${entry.title}](${entry.url})${tail}`);
+      const tail = entry.description ? `: ${escapeInline(entry.description)}` : '';
+      lines.push(`- [${escapeInline(entry.title || siteName)}](${siteUrl}/${entry.slug}.md)${tail}`);
     }
     lines.push('');
   }
-
-  // Blog posts section: link each to its `.md` sibling so AI crawlers pull
-  // clean markdown rather than re-parsing the rendered HTML page.
-  const posts = await cachedLoadBlogPosts();
-  const visiblePosts = posts
-    .filter((p) => !p.draft && !p.excludeFromSearch && !!p.category)
-    .sort((a, b) => {
-      const aDate = a.publishedAt || '';
-      const bDate = b.publishedAt || '';
-      return bDate.localeCompare(aDate);
-    });
 
   if (visiblePosts.length > 0) {
     lines.push('## Blog');
