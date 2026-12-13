@@ -72,11 +72,12 @@ test('a category rename moves the directory intact and only lists published redi
   await assert.rejects(fs.access(target), { code: 'ENOENT' });
   assert.equal(invalidate.mock.calls.length, 0);
 
+  await fs.writeFile(source + '/invalid.json', '{');
   const result = await rename();
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { success: true, newSlug: 'articles', publishedSlugs: ['post'] });
   assert.equal((await fs.stat(target)).ino, inode);
-  assert.equal((await fs.readdir(target)).length, 4);
+  assert.equal((await fs.readdir(target)).length, 5);
   assert.equal(await fs.readFile(target + '/post.json', 'utf8'), published);
   assert.equal(JSON.parse(await fs.readFile(target + '/.config.json', 'utf8')).name, 'Articles');
   await assert.rejects(fs.access(source), { code: 'ENOENT' });

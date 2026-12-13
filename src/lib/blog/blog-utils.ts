@@ -107,7 +107,7 @@ async function readSummaries(onIncomplete?: () => void): Promise<BlogSummary[]> 
     if (!summaries.length) throw readError;
     onIncomplete?.();
   }
-  return summaries.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  return summaries.sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0));
 }
 
 // Vercel serves immutable files until the next deployment. Local editors can

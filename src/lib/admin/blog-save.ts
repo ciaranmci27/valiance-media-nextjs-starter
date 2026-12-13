@@ -23,7 +23,10 @@ export async function saveLocalPost(location: Location, content: object) {
   const { slug, category, originalSlug, originalCategory } = location;
   const target = postPath(slug, category);
   const source = originalSlug ? postPath(originalSlug, originalCategory) : target;
-  const before = source !== target ? await fs.stat(source, { bigint: true }) : null;
+  const before = source !== target ? await fs.stat(source, { bigint: true }).catch(error => {
+    if (error.code === 'ENOENT') throw new BlogConflict('The original post is no longer available.');
+    throw error;
+  }) : null;
   const dir = path.dirname(target);
   await fs.mkdir(dir, { recursive: true });
   const staged = path.join(dir, '.' + randomUUID() + '.tmp');

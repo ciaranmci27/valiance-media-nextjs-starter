@@ -27,6 +27,9 @@ test('list and related reads share a deployed index, with live reads for writabl
     fs.writeFile(guides + '/second.json', JSON.stringify({ ...post, title: 'Second', draft: true, publishedAt: '2025-02-01' })),
     fs.writeFile(blog + '/news.json', JSON.stringify({ ...post, title: 'News', publishedAt: '2025-03-01' })),
   ]);
+  await fs.writeFile(guides + '/middle.json', '{"content":"text","draft":true}');
+  assert.deepEqual((await loadBlogSummaries()).map(p => p.slug), ['news', 'second', 'first', 'middle']);
+  await fs.unlink(guides + '/middle.json');
   const current = await loadPost('first', 'guides');
   assert.equal(current.content, post.content);
   assert.deepEqual((await loadPostsByCategory('guides')).map(p => p.slug), ['first']);

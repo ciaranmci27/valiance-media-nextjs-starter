@@ -26,6 +26,7 @@ test('the local editor preserves the source on failed moves and avoids clobberin
   process.chdir(fixture);
   const root = 'public/blog-content';
   await fs.mkdir(root, { recursive: true });
+  assert.equal((await route.PUT(request('elsewhere'))).status, 409);
   await fs.writeFile(root + '/first.json', 'Original');
   await fs.writeFile(root + '/second.json', 'Another post');
   assert.equal((await route.PUT(request('second'))).status, 409);

@@ -20,8 +20,14 @@ async function publishedSlugs(directory: string, firstOnly = false) {
   const files = await fs.readdir(directory, { withFileTypes: true });
   for (const file of files) {
     if (!file.isFile() || file.name.startsWith('.') || !file.name.endsWith('.json')) continue;
-    const post = JSON.parse(await fs.readFile(path.join(directory, file.name), 'utf8'));
-    if (!post.draft && post.publishedAt) {
+    // A damaged article still moves with the directory, but has no reliable redirect.
+    let post;
+    try {
+      post = JSON.parse(await fs.readFile(path.join(directory, file.name), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (post?.publishedAt && !post.draft) {
       slugs.push(file.name.slice(0, -5));
       if (firstOnly) break;
     }
