@@ -1,3 +1,4 @@
+import deployedRedirects from '../public/redirects.json';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { ADMIN_AUTH_PROVIDER, DISABLE_ADMIN_AUTH, isProduction } from '@/lib/env';
@@ -30,6 +31,11 @@ let redirectsCacheInitialized = false;
 const CACHE_DURATION = 300000; // 5 minutes
 
 async function getRedirects(request: NextRequest): Promise<Redirect[]> {
+  // Vercel deploys redirects with the code. Writable installs still read the live file.
+  if (process.env.NODE_ENV === 'production' && process.env.VERCEL === '1') {
+    return deployedRedirects.redirects;
+  }
+
   const now = Date.now();
 
   // Return cached redirects if still valid (even if empty array)

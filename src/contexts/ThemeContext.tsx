@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useSyncExternalStore } from 'react';
 import { lightTheme, darkTheme, ThemeMode, ThemeColors } from '@/styles/themes';
 
 interface ThemeContextType {
@@ -18,16 +18,6 @@ export function useTheme() {
     throw new Error('useTheme must be used within a ThemeProvider');
   }
   return context;
-}
-
-interface ThemeProviderProps {
-  /**
-   * Server-resolved theme from the cookie. Used as the initial state so
-   * the client and server agree on the very first render — no flash, no
-   * hydration mismatch on theme-dependent components.
-   */
-  initialTheme: ThemeMode;
-  children: React.ReactNode;
 }
 
 /**
@@ -56,46 +46,31 @@ function flipThemeWithoutAnimation() {
   }, 1);
 }
 
-/**
- * Resolve the initial theme. On the server, use the cookie-derived prop.
- * On the client, prefer the actual class on <html> — the bootstrap script
- * may have flipped it (first-visit dark-OS users with no cookie yet).
- * This keeps mode state and DOM state in sync, so the user's first toggle
- * click does what they expect.
- */
-function resolveInitialTheme(initialTheme: ThemeMode): ThemeMode {
-  if (typeof document === 'undefined') return initialTheme;
-  return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+function subscribe(onChange: () => void) {
+  document.addEventListener('themechange', onChange);
+  return () => document.removeEventListener('themechange', onChange);
 }
 
-export function ThemeProvider({ initialTheme, children }: ThemeProviderProps) {
-  const [mode, setMode] = useState<ThemeMode>(() => resolveInitialTheme(initialTheme));
-  const isFirstRender = useRef(true);
+function currentTheme(): ThemeMode {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+}
 
-  useEffect(() => {
-    // Skip the first render — server already applied the class/attribute via
-    // RootLayout, and there are no transitions to suppress on initial mount.
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-    // Persist via cookie (1-year expiry) so the server can read it on the
-    // next page load and render the correct theme directly. samesite=lax
-    // covers normal navigation; theme is non-sensitive so no Secure flag
-    // needed (works on localhost http during dev).
-    document.cookie = `theme=${mode}; path=/; max-age=31536000; samesite=lax`;
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  // Match server markup during hydration, then use the theme applied before paint.
+  const mode = useSyncExternalStore<ThemeMode>(subscribe, currentTheme, () => 'light');
+
+  const setTheme = (theme: ThemeMode) => {
     flipThemeWithoutAnimation();
-    if (mode === 'dark') {
-      document.documentElement.classList.add('dark');
-      document.documentElement.setAttribute('data-theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.dataset.theme = theme;
+    document.dispatchEvent(new Event('themechange'));
+    try {
+      document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`;
+    } catch {
+      // Cookies are optional. The current page can still switch themes.
     }
-  }, [mode]);
-
-  const setTheme = (theme: ThemeMode) => setMode(theme);
-  const toggleTheme = () => setMode((prev) => (prev === 'light' ? 'dark' : 'light'));
+  };
+  const toggleTheme = () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
 
   const colors = mode === 'light' ? lightTheme : darkTheme;
 

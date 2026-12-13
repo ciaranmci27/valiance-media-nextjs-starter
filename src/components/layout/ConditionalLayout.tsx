@@ -3,7 +3,6 @@
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { Header } from './Header';
-import { AdminShell } from '@/components/admin/layout/AdminShell';
 import { Footer } from './Footer';
 
 export function ConditionalLayout({ children }: { children: React.ReactNode }) {
@@ -32,21 +31,9 @@ export function ConditionalLayout({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isAdminPage = pathname?.startsWith('/admin');
-  const isAdminLogin = pathname === '/admin/login';
 
-  if (isAdminLogin) {
-    // Login page: no header/footer
-    return (
-      <div className="min-h-screen flex flex-col transition-colors duration-300">
-        {children}
-      </div>
-    );
-  }
-
-  if (isAdminPage) {
-    // Admin pages: sidebar shell layout
-    return <AdminShell>{children}</AdminShell>;
-  }
+  // The admin layout owns its navigation, keeping it out of public bundles.
+  if (isAdminPage) return <>{children}</>;
 
   // Regular pages: with header/footer
   return (

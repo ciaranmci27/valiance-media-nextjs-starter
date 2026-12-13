@@ -1,5 +1,6 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useState, useCallback, useEffect } from 'react';
 import { AdminSidebar } from './AdminSidebar';
 import { AdminHeader } from './AdminHeader';
@@ -12,22 +13,30 @@ interface AdminShellProps {
 }
 
 export function AdminShell({ children }: AdminShellProps) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('admin-sidebar-collapsed') === 'true';
-    }
-    return false;
-  });
+  if (usePathname() === '/admin/login') return <div className="min-h-screen flex flex-col transition-colors duration-300">{children}</div>;
+  return <DashboardShell>{children}</DashboardShell>;
+}
+
+function DashboardShell({ children }: AdminShellProps) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
+    const frame = requestAnimationFrame(() => {
+      try {
+        setSidebarCollapsed(localStorage.getItem('admin-sidebar-collapsed') === 'true');
+      } catch { /* Storage is optional. */ }
+      setMounted(true);
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const handleCollapsedChange = useCallback((collapsed: boolean) => {
     setSidebarCollapsed(collapsed);
-    localStorage.setItem('admin-sidebar-collapsed', String(collapsed));
+    try {
+      localStorage.setItem('admin-sidebar-collapsed', String(collapsed));
+    } catch { /* Storage is optional. */ }
   }, []);
 
   // Determine margin based on sidebar state

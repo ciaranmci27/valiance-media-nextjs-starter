@@ -256,21 +256,13 @@ export function Footer({
                   )}
                 </React.Fragment>
               ))}
-              {/* Theme toggle. Single <Image> based on `mode` — server renders
-                  the correct icon thanks to the cookie-resolved initial theme,
-                  so no dual fetch and no hydration mismatch on returning visits. */}
               <button
                 onClick={toggleTheme}
                 aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 className="ml-2 p-0 bg-transparent border-0 cursor-pointer hover:scale-110 transition-transform"
               >
-                <Image
-                  src={mode === 'dark' ? '/images/light.png' : '/images/dark.png'}
-                  alt=""
-                  width={24}
-                  height={24}
-                  className="w-6 h-6"
-                />
+                <Image src="/images/dark.png" alt="" width={24} height={24} className="w-6 h-6 dark:hidden" />
+                <Image src="/images/light.png" alt="" width={24} height={24} className="w-6 h-6 hidden dark:block" />
               </button>
             </div>
 
@@ -312,19 +304,13 @@ export function Footer({
                   )}
                 </React.Fragment>
               ))}
-              {/* Theme toggle — see mobile twin above for rationale */}
               <button
                 onClick={toggleTheme}
                 aria-label={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 className="p-0 bg-transparent border-0 cursor-pointer hover:scale-110 transition-transform"
               >
-                <Image
-                  src={mode === 'dark' ? '/images/light.png' : '/images/dark.png'}
-                  alt=""
-                  width={24}
-                  height={24}
-                  className="w-6 h-6"
-                />
+                <Image src="/images/dark.png" alt="" width={24} height={24} className="w-6 h-6 dark:hidden" />
+                <Image src="/images/light.png" alt="" width={24} height={24} className="w-6 h-6 hidden dark:block" />
               </button>
             </div>
           </div>

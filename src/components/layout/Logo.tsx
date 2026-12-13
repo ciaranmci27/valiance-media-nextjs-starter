@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Image from 'next/image';
-import { useTheme } from '@/contexts/ThemeContext';
 import { seoConfig } from '@/lib/seo/config';
 
 interface LogoProps {
@@ -17,14 +16,6 @@ interface LogoProps {
 const LOGO_PATH = '/logos/horizontal-logo.png';
 const LOGO_INVERTED_PATH = '/logos/horizontal-logo-inverted.png';
 
-/**
- * Theme-aware logo. Renders a single `<Image>` based on the current theme.
- * Because `useTheme()` initializes from the server-resolved cookie, the
- * src is correct from the very first render — no dual fetch, no hydration
- * mismatch. Edge case: first-time visitors with no cookie whose OS prefers
- * dark see a brief flash of the light logo before the bootstrap script
- * flips the theme; subsequent visits are pixel-perfect.
- */
 export function Logo({
   width = 200,
   height = 40,
@@ -33,27 +24,25 @@ export function Logo({
   alt,
   inverted,
 }: LogoProps) {
-  const { mode } = useTheme();
-  const useInverted = inverted ?? mode === 'dark';
-  const primarySrc = useInverted ? LOGO_INVERTED_PATH : LOGO_PATH;
-  const fallbackSrc = useInverted ? LOGO_PATH : LOGO_INVERTED_PATH;
+  const [missing, setMissing] = useState<string>();
+  const logo = (dark: boolean, visibility = '') => {
+    const src = dark ? LOGO_INVERTED_PATH : LOGO_PATH;
+    const fallback = dark ? LOGO_PATH : LOGO_INVERTED_PATH;
+    return (
+      <Image
+        src={missing === src ? fallback : src}
+        alt={alt || `${seoConfig.siteName} Logo`}
+        width={width}
+        height={height}
+        className={`${className} ${visibility}`}
+        loading="lazy"
+        fetchPriority={priority ? 'high' : 'auto'}
+        onError={() => setMissing(src)}
+      />
+    );
+  };
 
-  const [useFallback, setUseFallback] = useState(false);
-
-  // Reset fallback when the active variant changes (e.g., theme toggle)
-  useEffect(() => {
-    setUseFallback(false);
-  }, [useInverted]);
-
-  return (
-    <Image
-      src={useFallback ? fallbackSrc : primarySrc}
-      alt={alt || `${seoConfig.siteName} Logo`}
-      width={width}
-      height={height}
-      className={className}
-      priority={priority}
-      onError={() => setUseFallback(true)}
-    />
-  );
+  // Lazy images hidden by display:none don't request the inactive variant.
+  if (inverted !== undefined) return logo(inverted);
+  return <>{logo(false, 'dark:hidden')}{logo(true, 'hidden dark:block')}</>;
 }

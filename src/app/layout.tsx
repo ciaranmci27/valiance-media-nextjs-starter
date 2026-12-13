@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { cookies } from "next/headers";
 import { ThemeProvider } from "@/contexts/ThemeContext";
-import type { ThemeMode } from "@/styles/themes";
 import { AnalyticsProvider } from "@/contexts/AnalyticsContext";
 import { ConditionalLayout } from "@/components/layout/ConditionalLayout";
 import { Analytics } from "@/components/analytics/Analytics";
 import { generateMetadata } from "@/lib/seo/seo-utils";
-import { seoConfig } from "@/lib/seo/config";
+import { hasAnalytics } from "@/lib/seo/has-analytics";
 import "@/styles/globals.css";
 
 const geistSans = Geist({
@@ -46,34 +44,23 @@ export const viewport = {
   viewportFit: 'cover', // Enable safe area insets on iOS
 };
 
-// Tiny inline script for first-time visitors (no theme cookie yet): if their
-// OS prefers dark, set the .dark class + a 1-year cookie before paint. After
-// this, all subsequent renders are server-side correct. Returning visitors
-// don't run this script's body — their cookie is already set, so the layout
-// below already rendered with the right theme.
-const themeBootstrapScript = `(function(){try{if(document.cookie.indexOf('theme=')!==-1)return;if(window.matchMedia('(prefers-color-scheme: dark)').matches){document.documentElement.classList.add('dark');document.documentElement.setAttribute('data-theme','dark');document.cookie='theme=dark; path=/; max-age=31536000; samesite=lax';}}catch(e){}})();`;
+// Keep public HTML cacheable. Apply saved preferences before the first paint.
+const themeBootstrapScript = `(function(){
+  var saved;
+  try { saved = document.cookie.match(/(?:^|; *)theme=(light|dark)(?:;|$)/); } catch {}
+  var dark = saved ? saved[1] === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  var root = document.documentElement;
+  root.classList.toggle('dark', dark);
+  root.dataset.theme = dark ? 'dark' : 'light';
+})();`;
 
-export default async function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
-  // Read the saved theme from the cookie set by ThemeProvider. The server
-  // renders <html class="dark"> directly when appropriate — eliminating the
-  // flash, the dual-image-fetch, and the hydration mismatch for returning
-  // visitors. First-time visitors without a cookie get the light theme by
-  // default; the bootstrap script above flips to dark before paint if their
-  // OS prefers dark.
-  const cookieStore = await cookies();
-  const cookieTheme = cookieStore.get("theme")?.value;
-  const theme: ThemeMode = cookieTheme === "dark" ? "dark" : "light";
-
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
       // Font variables live on <html> so the :root tokens in globals.css can see them
-      className={`${geistSans.variable} ${geistMono.variable}${theme === "dark" ? " dark" : ""}`}
-      data-theme={theme}
+      className={`${geistSans.variable} ${geistMono.variable}`}
+      data-theme="light"
       suppressHydrationWarning
     >
       <head>
@@ -84,13 +71,9 @@ export default async function RootLayout({
         className="antialiased"
         suppressHydrationWarning
       >
-        <ThemeProvider initialTheme={theme}>
-          <AnalyticsProvider>
-            <Analytics />
-            <ConditionalLayout>
-              {children}
-            </ConditionalLayout>
-          </AnalyticsProvider>
+        <ThemeProvider>
+          {hasAnalytics && <AnalyticsProvider><Analytics /></AnalyticsProvider>}
+          <ConditionalLayout>{children}</ConditionalLayout>
         </ThemeProvider>
       </body>
     </html>

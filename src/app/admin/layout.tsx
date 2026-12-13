@@ -1,3 +1,4 @@
+import { AdminShell } from '@/components/admin/layout/AdminShell';
 import { Metadata } from 'next';
 import '@/styles/admin.css';
 
@@ -12,5 +13,5 @@ export default function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return <AdminShell>{children}</AdminShell>;
 }

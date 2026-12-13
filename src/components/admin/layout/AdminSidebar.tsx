@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
@@ -162,25 +162,9 @@ export function AdminSidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { mode } = useTheme();
-  const [squareLogos, setSquareLogos] = useState<{ light: boolean; dark: boolean }>({ light: false, dark: false });
-
-  useEffect(() => {
-    const probe = (src: string) => new Promise<boolean>((resolve) => {
-      const img = new window.Image();
-      img.onload = () => resolve(true);
-      img.onerror = () => resolve(false);
-      img.src = src;
-    });
-    Promise.all([
-      probe('/logos/square-logo.png'),
-      probe('/logos/square-logo-inverted.png'),
-    ]).then(([light, dark]) => setSquareLogos({ light, dark }));
-  }, []);
-
-  const hasSquareForTheme = mode === 'dark' ? squareLogos.dark : squareLogos.light;
-  const collapsedLogo = hasSquareForTheme
-    ? (mode === 'dark' ? '/logos/square-logo-inverted.png' : '/logos/square-logo.png')
-    : (mode === 'dark' ? '/logos/horizontal-logo-inverted.png' : '/logos/horizontal-logo.png');
+  const [missingSquare, setMissingSquare] = useState<string>();
+  const square = mode === 'dark' ? '/logos/square-logo-inverted.png' : '/logos/square-logo.png';
+  const horizontal = mode === 'dark' ? '/logos/horizontal-logo-inverted.png' : '/logos/horizontal-logo.png';
 
   const isActive = useCallback(
     (href: string) => {
@@ -314,7 +298,7 @@ export function AdminSidebar({
                 tabIndex={collapsed ? -1 : 0}
               >
                 <Image
-                  src={mode === 'dark' ? '/logos/horizontal-logo-inverted.png' : '/logos/horizontal-logo.png'}
+                  src={horizontal}
                   alt={seoConfig.siteName || 'Admin'}
                   width={140}
                   height={32}
@@ -334,21 +318,21 @@ export function AdminSidebar({
                 aria-hidden={!collapsed}
                 tabIndex={!collapsed ? -1 : 0}
               >
-                <Image
-                  src={collapsedLogo}
+                {collapsed && <Image
+                  src={missingSquare === square ? horizontal : square}
+                  onError={() => setMissingSquare(square)}
                   alt={seoConfig.siteName || 'Admin'}
                   width={32}
                   height={32}
                   className="h-8 w-8 rounded-lg object-contain"
-                  priority
-                />
+                />}
               </Link>
             </div>
 
             {/* Mobile: Full logo + close button */}
             <Link href="/admin" className="lg:hidden flex items-center" onClick={handleNavClick}>
               <Image
-                src={mode === 'dark' ? '/logos/horizontal-logo-inverted.png' : '/logos/horizontal-logo.png'}
+                src={horizontal}
                 alt={seoConfig.siteName || 'Admin'}
                 width={140}
                 height={32}
