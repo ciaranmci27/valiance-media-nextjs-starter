@@ -1,3 +1,6 @@
+import { isValidCategorySlug } from '@/lib/blog/category-slug';
+import { revalidateBlog } from '@/lib/admin/revalidate-blog';
+import { BlogConflict, saveLocalPost } from '@/lib/admin/blog-save';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
@@ -17,13 +20,6 @@ function isValidSlug(slug: string): boolean {
   return VALID_SLUG_REGEX.test(slug);
 }
 
-function isValidCategory(category: string): boolean {
-  if (!category) return true; // Category is optional
-  if (typeof category !== 'string') return false;
-  if (category.length > 100) return false;
-  return VALID_SLUG_REGEX.test(category);
-}
-
 // POST - Create new blog post
 export async function POST(request: NextRequest) {
   const auth = await requireAuth();
@@ -31,7 +27,6 @@ export async function POST(request: NextRequest) {
 
   try {
     const data = await request.json();
-    const blogContentDir = path.join(process.cwd(), 'public', 'blog-content');
 
     const { slug, category, ...postData } = data;
 
@@ -42,25 +37,13 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (!isValidCategory(category)) {
+    if (category && !isValidCategorySlug(category)) {
       return NextResponse.json(
         { error: 'Invalid category format. Use only lowercase letters, numbers, and hyphens.' },
         { status: 400 }
       );
     }
 
-    let targetDir = blogContentDir;
-
-    if (category) {
-      targetDir = path.join(blogContentDir, 'categories', category);
-      try {
-        await fs.access(targetDir);
-      } catch {
-        await fs.mkdir(targetDir, { recursive: true });
-      }
-    }
-
-    const filePath = path.join(targetDir, `${slug}.json`);
     const fileContent = {
       title: postData.title,
       excerpt: postData.excerpt,
@@ -77,7 +60,8 @@ export async function POST(request: NextRequest) {
       seo: postData.seo
     };
 
-    await fs.writeFile(filePath, JSON.stringify(fileContent, null, 2), 'utf-8');
+    await saveLocalPost({ slug, category }, fileContent);
+    revalidateBlog();
 
     return NextResponse.json({
       success: true,
@@ -102,7 +86,6 @@ export async function PUT(request: NextRequest) {
 
   try {
     const data = await request.json();
-    const blogContentDir = path.join(process.cwd(), 'public', 'blog-content');
 
     const { slug, category, originalSlug, originalCategory, ...postData } = data;
 
@@ -113,7 +96,7 @@ export async function PUT(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (!isValidCategory(category)) {
+    if (category && !isValidCategorySlug(category)) {
       return NextResponse.json(
         { error: 'Invalid category format. Use only lowercase letters, numbers, and hyphens.' },
         { status: 400 }
@@ -125,41 +108,13 @@ export async function PUT(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (originalCategory && !isValidCategory(originalCategory)) {
+    if (originalCategory && !isValidCategorySlug(originalCategory)) {
       return NextResponse.json(
         { error: 'Invalid original category format.' },
         { status: 400 }
       );
     }
 
-    // Handle renaming/moving if needed (after validation)
-    if (originalSlug && (originalSlug !== slug || originalCategory !== category)) {
-      let oldPath: string;
-      if (originalCategory) {
-        oldPath = path.join(blogContentDir, 'categories', originalCategory, `${originalSlug}.json`);
-      } else {
-        oldPath = path.join(blogContentDir, `${originalSlug}.json`);
-      }
-
-      try {
-        await fs.unlink(oldPath);
-      } catch {
-        // Old file might not exist, continue
-      }
-    }
-
-    let targetDir = blogContentDir;
-
-    if (category) {
-      targetDir = path.join(blogContentDir, 'categories', category);
-      try {
-        await fs.access(targetDir);
-      } catch {
-        await fs.mkdir(targetDir, { recursive: true });
-      }
-    }
-
-    const filePath = path.join(targetDir, `${slug}.json`);
     const fileContent = {
       title: postData.title,
       excerpt: postData.excerpt,
@@ -176,7 +131,8 @@ export async function PUT(request: NextRequest) {
       seo: postData.seo
     };
 
-    await fs.writeFile(filePath, JSON.stringify(fileContent, null, 2), 'utf-8');
+    await saveLocalPost({ slug, category, originalSlug, originalCategory }, fileContent);
+    revalidateBlog();
 
     return NextResponse.json({
       success: true,
@@ -186,6 +142,9 @@ export async function PUT(request: NextRequest) {
     });
 
   } catch (error) {
+    if (error instanceof BlogConflict) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     console.error('Error updating blog post:', error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to update blog post' },
@@ -212,22 +171,19 @@ export async function DELETE(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (!isValidCategory(category)) {
+    if (category && !isValidCategorySlug(category)) {
       return NextResponse.json(
         { error: 'Invalid category format.' },
         { status: 400 }
       );
     }
 
-    let filePath: string;
-
-    if (category) {
-      filePath = path.join(blogContentDir, 'categories', category, `${slug}.json`);
-    } else {
-      filePath = path.join(blogContentDir, `${slug}.json`);
-    }
+    const filePath = category
+      ? path.join(blogContentDir, 'categories', category, `${slug}.json`)
+      : path.join(blogContentDir, `${slug}.json`);
 
     await fs.unlink(filePath);
+    revalidateBlog();
 
     return NextResponse.json({
       success: true,
@@ -267,7 +223,7 @@ export async function GET(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (category && !isValidCategory(category)) {
+    if (category && !isValidCategorySlug(category)) {
       return NextResponse.json(
         { error: 'Invalid category format.' },
         { status: 400 }
@@ -275,16 +231,12 @@ export async function GET(request: NextRequest) {
     }
 
     const blogContentDir = path.join(process.cwd(), 'public', 'blog-content');
-    let filePath: string;
-
-    if (category) {
-      filePath = path.join(blogContentDir, 'categories', category, `${slug}.json`);
-    } else {
-      filePath = path.join(blogContentDir, `${slug}.json`);
-    }
+    const filePath = category
+      ? path.join(blogContentDir, 'categories', category, `${slug}.json`)
+      : path.join(blogContentDir, `${slug}.json`);
 
     try {
-      const fileContent = await fs.readFile(filePath, 'utf-8');
+      const fileContent = await fs.readFile(/* turbopackIgnore: true */ filePath, 'utf-8');
       const postData = JSON.parse(fileContent);
 
       return NextResponse.json({
@@ -296,17 +248,16 @@ export async function GET(request: NextRequest) {
       // Try searching in categories
       const categoriesDir = path.join(blogContentDir, 'categories');
       try {
-        const categories = await fs.readdir(categoriesDir);
+        const categories = await fs.readdir(categoriesDir, { withFileTypes: true });
 
-        for (const cat of categories) {
-          const categoryPath = path.join(categoriesDir, cat);
-          const stat = await fs.stat(categoryPath);
-
-          if (stat.isDirectory()) {
+        for (const entry of categories) {
+          if (entry.isDirectory()) {
+            const cat = entry.name;
+            const categoryPath = path.join(categoriesDir, cat);
             const postPath = path.join(categoryPath, `${slug}.json`);
 
             try {
-              const fileContent = await fs.readFile(postPath, 'utf-8');
+              const fileContent = await fs.readFile(/* turbopackIgnore: true */ postPath, 'utf-8');
               const postData = JSON.parse(fileContent);
 
               return NextResponse.json({

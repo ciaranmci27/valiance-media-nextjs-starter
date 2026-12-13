@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  turbopack: { root: process.cwd() },
+  outputFileTracingIncludes: {
+    '/api/admin/blog': ['./public/blog-content/**/*'],
+  },
+
   // Ensure proper routing on Vercel
   trailingSlash: false,
 

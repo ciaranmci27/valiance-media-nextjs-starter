@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
 import { requireAuth } from '@/lib/admin/require-auth';
+import { isValidCategorySlug } from '@/lib/blog/category-slug';
 
 export async function GET(
   request: NextRequest,
@@ -12,6 +13,9 @@ export async function GET(
 
   try {
     const { slug } = await params;
+    if (!isValidCategorySlug(slug)) {
+      return NextResponse.json({ error: 'Invalid category slug' }, { status: 400 });
+    }
     const categoryPath = path.join(process.cwd(), 'public', 'blog-content', 'categories', slug);
     
     try {

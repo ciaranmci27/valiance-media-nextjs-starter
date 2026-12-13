@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { seoConfig } from '@/lib/seo/config';
+import { isValidCategorySlug } from '@/lib/blog/category-slug';
 import SlugChangeWarningModal from '@/components/admin/modals/SlugChangeWarningModal';
 import PageSchemaEditor from '@/components/admin/seo/PageSchemaEditor';
 import { PageSchema } from '@/lib/seo/schema-types';
@@ -185,98 +186,61 @@ export default function EditCategoryPage() {
       newErrors.name = 'Category name is required';
     }
 
-    if (!formData.slug.trim()) {
-      newErrors.slug = 'Slug is required';
+    if (!isValidCategorySlug(formData.slug)) {
+      newErrors.slug = 'Use up to 100 lowercase letters or numbers with single hyphens between words.';
     }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSlugWarningConfirm = async (createRedirect: boolean) => {
-    setShowSlugWarning(false);
-    
-    if (createRedirect && hasPublishedPosts) {
-      try {
-        // First, create redirect for the category page itself
-        const categoryRedirectResponse = await fetch('/api/admin/redirects', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from: `/blog/${originalSlug}`,
-            to: `/blog/${pendingSlug}`,
-            permanent: true,
-            createdAt: new Date().toISOString(),
-            reason: 'Category slug changed'
-          })
-        });
-        
-        if (categoryRedirectResponse.ok) {
-          const result = await categoryRedirectResponse.json();
-          if (result.updatedChains && result.updatedChains > 0) {
-            console.log(`Prevented redirect chains: Updated ${result.updatedChains} existing redirect(s) to point directly to the new category URL`);
-          }
-        }
-
-        // Then, get all posts in this category and create redirects for them
-        const response = await fetch(`/api/admin/blog/categories/${originalSlug}/posts`);
-        if (response.ok) {
-          const data = await response.json();
-          const posts = data.posts || [];
-          
-          // Create redirects for each post
-          for (const post of posts) {
-            if (!post.draft && post.publishedAt) {
-              await fetch('/api/admin/redirects', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  from: `/blog/${originalSlug}/${post.slug}`,
-                  to: `/blog/${pendingSlug}/${post.slug}`,
-                  permanent: true,
-                  createdAt: new Date().toISOString(),
-                  reason: `Category slug changed from ${originalSlug} to ${pendingSlug}`
-                })
-              });
-            }
-          }
-        }
-      } catch (error) {
-        console.error('Error creating redirects:', error);
-      }
-    }
-    
-    // Continue with saving
-    await saveCategory();
-  };
-
-  const saveCategory = async () => {
+  const saveCategory = async (createRedirect = false) => {
     setIsLoading(true);
-
     try {
       const response = await fetch(`/api/admin/blog/categories/${categorySlug}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...formData,
-          originalSlug: originalSlug
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...formData, originalSlug, includePublishedSlugs: createRedirect }),
       });
-
-      if (response.ok) {
-        router.push('/admin/blog/categories');
-      } else {
-        const data = await response.json();
-        setErrors({ submit: data.error || 'Failed to update category' });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        setErrors({ submit: result.error || 'Failed to update category' });
+        return;
       }
+
+      if (createRedirect && result.newSlug !== originalSlug) {
+        try {
+          // Redirects share a single settings file. Apply each change in order.
+          for (const suffix of ['', ...result.publishedSlugs.map((slug: string) => `/${slug}`)]) {
+            const redirect = await fetch('/api/admin/redirects', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                from: `/blog/${originalSlug}${suffix}`,
+                to: `/blog/${result.newSlug}${suffix}`,
+                permanent: true,
+                createdAt: new Date().toISOString(),
+                reason: `Category slug changed from ${originalSlug} to ${result.newSlug}`,
+              }),
+            });
+            if (!redirect.ok) throw new Error('Could not save a redirect');
+          }
+        } catch {
+          toast.warning('Category saved. Some redirects could not be created. Review them in SEO settings.');
+        }
+      }
+      router.push('/admin/blog/categories');
     } catch (error) {
       console.error('Error updating category:', error);
       setErrors({ submit: 'Failed to update category' });
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleSlugWarningConfirm = async (createRedirect: boolean) => {
+    setShowSlugWarning(false);
+    await saveCategory(createRedirect && hasPublishedPosts);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -547,17 +511,19 @@ export default function EditCategoryPage() {
       {/* Slug Change Warning Modal */}
       {dialog}
 
-      <SlugChangeWarningModal
-        isOpen={showSlugWarning}
-        onClose={() => {
-          setShowSlugWarning(false);
-          setIsCircularRedirect(false);
-        }}
-        onConfirm={handleSlugWarningConfirm}
-        oldSlug={originalSlug}
-        newSlug={pendingSlug}
-        isCircularRedirect={isCircularRedirect}
-      />
+      {showSlugWarning && (
+        <SlugChangeWarningModal
+          isOpen
+          onClose={() => {
+            setShowSlugWarning(false);
+            setIsCircularRedirect(false);
+          }}
+          onConfirm={handleSlugWarningConfirm}
+          oldSlug={originalSlug}
+          newSlug={pendingSlug}
+          isCircularRedirect={isCircularRedirect}
+        />
+      )}
     </div>
   );
 }

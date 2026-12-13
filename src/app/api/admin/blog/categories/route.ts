@@ -1,7 +1,9 @@
+import { revalidateBlog } from '@/lib/admin/revalidate-blog';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
 import { requireAuth } from '@/lib/admin/require-auth';
+import { isValidCategorySlug } from '@/lib/blog/category-slug';
 
 export async function GET() {
   const auth = await requireAuth();
@@ -66,9 +68,9 @@ export async function POST(request: NextRequest) {
   try {
     const data = await request.json();
 
-    if (!data.name || !data.slug) {
+    if (!data.name || !isValidCategorySlug(data.slug)) {
       return NextResponse.json(
-        { error: 'Name and slug are required' },
+        { error: 'Name and a valid category slug are required' },
         { status: 400 }
       );
     }
@@ -76,20 +78,14 @@ export async function POST(request: NextRequest) {
     const categoriesDir = path.join(process.cwd(), 'public', 'blog-content', 'categories');
     const categoryPath = path.join(categoriesDir, data.slug);
     
-    // Check if category already exists
+    await fs.mkdir(categoriesDir, { recursive: true });
     try {
-      await fs.access(categoryPath);
-      return NextResponse.json(
-        { error: 'Category already exists' },
-        { status: 400 }
-      );
-    } catch {
-      // Category doesn't exist, proceed with creation
+      await fs.mkdir(categoryPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      return NextResponse.json({ error: 'Category already exists' }, { status: 400 });
     }
-    
-    // Create category directory
-    await fs.mkdir(categoryPath, { recursive: true });
-    
+
     // Create config file
     const config = {
       name: data.name,
@@ -104,6 +100,7 @@ export async function POST(request: NextRequest) {
     
     const configPath = path.join(categoryPath, '.config.json');
     await fs.writeFile(configPath, JSON.stringify(config, null, 2));
+    revalidateBlog();
     
     return NextResponse.json({ 
       success: true,

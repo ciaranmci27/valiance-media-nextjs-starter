@@ -56,12 +56,11 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
   const [showFeaturedPreview, setShowFeaturedPreview] = useState(false);
   const [showSEOPreview, setShowSEOPreview] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState('');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [showSlugWarning, setShowSlugWarning] = useState(false);
-  const [pendingSlug, setPendingSlug] = useState<string>('');
   const [originalSlug, setOriginalSlug] = useState<string>(slug || '');
   const [originalCategory, setOriginalCategory] = useState<string>(initialData?.category || '');
-  const [pendingCategory, setPendingCategory] = useState<string>('');
   const [isCircularRedirect, setIsCircularRedirect] = useState(false);
   // Check if post is published based on initial data
   const isPublished = mode === 'edit' && initialData && !initialData.draft && !!initialData.publishedAt;
@@ -277,59 +276,14 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
     setFormData(prev => ({ ...prev, slug: lowercaseSlug }));
   };
 
-  const handleSlugWarningConfirm = async (createRedirect: boolean) => {
-    if (createRedirect) {
-      // Add redirect to the redirects config
-      try {
-        // Determine the old and new URLs based on what changed
-        const fromUrl = originalCategory
-          ? `/blog/${originalCategory}/${originalSlug}`
-          : `/blog/${originalSlug}`;
-        const toUrl = (pendingCategory || formData.category)
-          ? `/blog/${pendingCategory || formData.category}/${pendingSlug || formData.slug}`
-          : `/blog/${pendingSlug || formData.slug}`;
+  const postUrl = (category: string, name: string) =>
+    category ? `/blog/${category}/${name}` : `/blog/${name}`;
+  const oldUrl = postUrl(originalCategory, originalSlug);
+  const newUrl = postUrl(formData.category, formData.slug || originalSlug);
 
-        const response = await fetch('/api/admin/redirects', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from: fromUrl,
-            to: toUrl,
-            permanent: true,
-            createdAt: new Date().toISOString(),
-            reason: 'Blog post slug changed'
-          })
-        });
-
-        if (response.ok) {
-          const result = await response.json();
-          if (result.action === 'removed_circular') {
-            toast.success('Circular redirect detected and removed.');
-          } else if (result.updatedChains && result.updatedChains > 0) {
-            toast.success(`Updated ${result.updatedChains} existing redirect(s) to prevent chains.`);
-          }
-        } else {
-          console.error('Failed to create redirect');
-        }
-      } catch (error) {
-        console.error('Error creating redirect:', error);
-      }
-    }
-
-    // Close the modal
+  const handleSlugWarningConfirm = (createRedirect: boolean) => {
     setShowSlugWarning(false);
-
-    // IMPORTANT: Update formData with the new slug before saving
-    setFormData(prev => ({ ...prev, slug: pendingSlug }));
-
-    // Now perform the save with the updated slug
-    // Use setTimeout to ensure state update happens first
-    setTimeout(() => {
-      // Update the original slug AFTER saving to prevent future warnings
-      setOriginalSlug(pendingSlug);
-      setPendingSlug('');
-      performSave();
-    }, 0);
+    void performSave(undefined, createRedirect);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -349,14 +303,7 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
     const categoryChanged = mode === 'edit' && formData.category !== originalCategory;
 
     if (slugChanged || categoryChanged) {
-      // Check if this would create a circular redirect
-      const oldUrl = originalCategory
-        ? `/blog/${originalCategory}/${originalSlug}`
-        : `/blog/${originalSlug}`;
-      const newUrl = formData.category
-        ? `/blog/${formData.category}/${formData.slug}`
-        : `/blog/${formData.slug}`;
-
+      setIsCircularRedirect(false);
       try {
         const response = await fetch('/api/admin/redirects');
         if (response.ok) {
@@ -371,8 +318,6 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
         setIsCircularRedirect(false);
       }
 
-      setPendingSlug(formData.slug || originalSlug || '');
-      setPendingCategory(formData.category);
       setShowSlugWarning(true);
       return; // Stop here, let the modal handle the rest
     }
@@ -380,81 +325,68 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
     performSave();
   };
 
-  const performSave = async (forceDraft?: boolean) => {
+  const performSave = async (forceDraft?: boolean, createRedirect = false) => {
     setIsLoading(true);
     setSaveStatus('saving');
-
+    const postSlug = formData.slug || (mode === 'create' ? generateSlug(formData.title) : originalSlug);
+    const draft = forceDraft ?? formData.draft;
+    let saved = false;
     try {
-      const endpoint = '/api/admin/blog';
-
-      const method = mode === 'create' ? 'POST' : 'PUT';
-
-      const postSlug = formData.slug || (mode === 'create' ? generateSlug(formData.title) : originalSlug);
-
-      const isDraft = forceDraft ?? formData.draft;
-
-      // Only set publishedAt if not a draft
-      const postData: any = {
-        ...formData,
-        draft: isDraft,
-        slug: postSlug,
-        readingTime: Math.ceil(formData.content.split(/\s+/).length / 200)
-      };
-
-      // Add original slug/category info for PUT requests (needed to delete old file if slug/category changed)
-      if (mode === 'edit') {
-        postData.originalSlug = originalSlug;
-        postData.originalCategory = originalCategory;
-      }
-
-      // Only set publishedAt for non-draft posts
-      if (!isDraft) {
-        postData.publishedAt = initialData?.publishedAt || new Date().toISOString();
-      }
-
-      const response = await fetch(endpoint, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(postData),
+      const response = await fetch('/api/admin/blog', {
+        method: mode === 'create' ? 'POST' : 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...formData,
+          draft,
+          slug: postSlug,
+          readingTime: Math.ceil(formData.content.split(/\s+/).length / 200),
+          ...(mode === 'edit' && { originalSlug, originalCategory }),
+          ...(!draft && { publishedAt: initialData?.publishedAt || new Date().toISOString() }),
+        }),
       });
-
-      if (response.ok) {
-        setSaveStatus('saved');
-        // Show success message based on draft status
-        toast.success(isDraft
-          ? 'Post saved as draft successfully!'
-          : 'Post published successfully!');
-        setTimeout(() => {
-          router.push('/admin/blog');
-        }, 1500);
-      } else {
+      if (!response.ok) {
+        setSaveError(response.status === 409
+          ? 'The post could not be moved. Check the destination and try again.'
+          : 'Error saving post. Please try again.');
         setSaveStatus('error');
-        const error = await response.json();
-        console.error('Error saving post:', error);
+        return;
       }
-    } catch (error) {
+
+      // Keep the original address for retries until the post is safely written.
+      saved = true;
+      setOriginalSlug(postSlug);
+      setOriginalCategory(formData.category);
+      if (createRedirect && oldUrl !== newUrl) {
+        const redirect = await fetch('/api/admin/redirects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from: oldUrl, to: newUrl, permanent: true,
+            createdAt: new Date().toISOString(), reason: 'Blog post slug changed',
+          }),
+        });
+        if (!redirect.ok) throw new Error('Redirect failed');
+      }
+      setSaveStatus('saved');
+      toast.success(draft ? 'Post saved as draft successfully!' : 'Post published successfully!');
+      setTimeout(() => router.push('/admin/blog'), 1500);
+    } catch {
+      setSaveError(saved
+        ? 'Post saved. The redirect failed. Add it under SEO → Redirects.'
+        : 'Error saving post. Please try again.');
       setSaveStatus('error');
-      console.error('Error saving post:', error);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleSaveDraft = async (e: React.MouseEvent) => {
+  const handleSaveDraft = (e: React.MouseEvent) => {
     e.preventDefault();
-
-    const validationErrors = validateForm();
-    if (Object.keys(validationErrors).length > 0) {
-      if (validationErrors.title || validationErrors.excerpt || validationErrors.content) {
-        setActiveTab('content');
-      }
+    if (Object.keys(validateForm()).length) {
+      setActiveTab('content');
       return;
     }
-
-    setFormData(prev => ({ ...prev, draft: true }));
-    performSave(true);
+    void performSave(true);
   };
 
   // Calculate completion percentage
@@ -522,7 +454,7 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
           <p className="text-sm font-medium">
             {saveStatus === 'saving' && 'Saving...'}
             {saveStatus === 'saved' && 'Post saved successfully! Redirecting...'}
-            {saveStatus === 'error' && 'Error saving post. Please try again.'}
+            {saveStatus === 'error' && saveError}
           </p>
         </AdminBanner>
       )}
@@ -972,13 +904,13 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
               variant="secondary"
               type="button"
               onClick={handleSaveDraft}
-              disabled={isLoading}
+              disabled={isLoading || saveStatus === 'saved'}
             >
               Save as Draft
             </AdminButton>
             <AdminButton
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || saveStatus === 'saved'}
             >
               {isLoading ? 'Publishing...' : (mode === 'create' ? 'Publish Post' : 'Update Post')}
             </AdminButton>
@@ -989,23 +921,23 @@ export default function BlogPostEditor({ initialData, slug, mode }: BlogPostEdit
       {dialog}
 
       {/* URL Change Warning Modal */}
-      <UrlChangeWarningModal
-        isOpen={showSlugWarning}
-        onClose={() => {
-          setShowSlugWarning(false);
-          setPendingSlug('');
-          setPendingCategory('');
-          setIsCircularRedirect(false);
-        }}
-        onConfirm={handleSlugWarningConfirm}
-        oldUrl={originalCategory ? `/blog/${originalCategory}/${originalSlug}` : `/blog/${originalSlug}`}
-        newUrl={formData.category ? `/blog/${formData.category}/${formData.slug}` : `/blog/${formData.slug}`}
-        changeType={
-          formData.slug !== originalSlug && formData.category !== originalCategory ? 'both' :
-          formData.slug !== originalSlug ? 'slug' : 'category'
-        }
-        isCircularRedirect={isCircularRedirect}
-      />
+      {showSlugWarning && (
+        <UrlChangeWarningModal
+          isOpen
+          onClose={() => {
+            setShowSlugWarning(false);
+            setIsCircularRedirect(false);
+          }}
+          onConfirm={handleSlugWarningConfirm}
+          oldUrl={oldUrl}
+          newUrl={newUrl}
+          changeType={
+            formData.slug !== originalSlug && formData.category !== originalCategory ? 'both' :
+            formData.slug !== originalSlug ? 'slug' : 'category'
+          }
+          isCircularRedirect={isCircularRedirect}
+        />
+      )}
     </div>
   );
 }

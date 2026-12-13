@@ -1,7 +1,33 @@
+import { revalidateBlog } from '@/lib/admin/revalidate-blog';
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { requireAuth } from '@/lib/admin/require-auth';
+import { isValidCategorySlug } from '@/lib/blog/category-slug';
+
+async function entry(location: string) {
+  try {
+    return await fs.lstat(location);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+async function publishedSlugs(directory: string, firstOnly = false) {
+  const slugs: string[] = [];
+  const files = await fs.readdir(directory, { withFileTypes: true });
+  for (const file of files) {
+    if (!file.isFile() || file.name.startsWith('.') || !file.name.endsWith('.json')) continue;
+    const post = JSON.parse(await fs.readFile(path.join(directory, file.name), 'utf8'));
+    if (!post.draft && post.publishedAt) {
+      slugs.push(file.name.slice(0, -5));
+      if (firstOnly) break;
+    }
+  }
+  return slugs;
+}
 
 export async function GET(
   request: NextRequest,
@@ -12,28 +38,18 @@ export async function GET(
 
   try {
     const { slug } = await params;
+    if (!isValidCategorySlug(slug)) {
+      return NextResponse.json({ error: 'Invalid category slug' }, { status: 400 });
+    }
     const categoriesDir = path.join(process.cwd(), 'public', 'blog-content', 'categories');
     const categoryPath = path.join(categoriesDir, slug);
     const configPath = path.join(categoryPath, '.config.json');
 
-    // Check if category has published posts
-    let hasPublishedPosts = false;
-    try {
-      const files = await fs.readdir(categoryPath);
-      for (const file of files) {
-        if (file.endsWith('.json') && !file.startsWith('.')) {
-          const postPath = path.join(categoryPath, file);
-          const postContent = await fs.readFile(postPath, 'utf-8');
-          const post = JSON.parse(postContent);
-          if (!post.draft && post.publishedAt) {
-            hasPublishedPosts = true;
-            break;
-          }
-        }
-      }
-    } catch {
-      // Directory doesn't exist yet
+    const directory = await entry(categoryPath);
+    if (!directory?.isDirectory()) {
+      return NextResponse.json({ error: 'Category not found' }, { status: 404 });
     }
+    const hasPublishedPosts = (await publishedSlugs(categoryPath, true)).length > 0;
 
     // Default category data
     let categoryData = {
@@ -81,64 +97,23 @@ export async function PUT(
 
   try {
     const { slug: currentSlug } = await params;
-    const data = await request.json();
-    const { originalSlug, slug: newSlug, ...categoryData } = data;
-    
-    const categoriesDir = path.join(process.cwd(), 'public', 'blog-content', 'categories');
-    const oldCategoryPath = path.join(categoriesDir, originalSlug || currentSlug);
-    const newCategoryPath = path.join(categoriesDir, newSlug || currentSlug);
-    const targetSlug = newSlug || currentSlug;
-
-    // If slug is changing, handle the rename
-    if (originalSlug && newSlug && originalSlug !== newSlug) {
-      try {
-        // Check if old directory exists
-        await fs.access(oldCategoryPath);
-        
-        // Check if new slug already exists
-        try {
-          await fs.access(newCategoryPath);
-          return NextResponse.json(
-            { error: 'A category with this slug already exists' },
-            { status: 400 }
-          );
-        } catch {
-          // New path doesn't exist, good to proceed
-        }
-
-        // Move all posts to new category directory
-        const files = await fs.readdir(oldCategoryPath);
-        
-        // Create new directory
-        await fs.mkdir(newCategoryPath, { recursive: true });
-        
-        // Move all files
-        for (const file of files) {
-          const oldFilePath = path.join(oldCategoryPath, file);
-          const newFilePath = path.join(newCategoryPath, file);
-          await fs.rename(oldFilePath, newFilePath);
-        }
-        
-        // Remove old directory
-        await fs.rmdir(oldCategoryPath);
-        
-        // Also create redirects for all posts that were moved
-        const postFiles = files.filter(f => f.endsWith('.json') && !f.startsWith('.'));
-        for (const postFile of postFiles) {
-          const postSlug = postFile.replace('.json', '');
-          // The blog post redirects will be handled separately if needed
-        }
-      } catch (error) {
-        console.error('Error renaming category:', error);
-        // Continue to save config even if rename fails
-      }
-    } else {
-      // Ensure category directory exists
-      await fs.mkdir(newCategoryPath, { recursive: true });
+    const { originalSlug = currentSlug, slug = currentSlug, includePublishedSlugs, ...categoryData } = await request.json();
+    if (!isValidCategorySlug(currentSlug) || originalSlug !== currentSlug || !isValidCategorySlug(slug)) {
+      return NextResponse.json({ error: 'Invalid category slug' }, { status: 400 });
     }
 
-    // Save config to the target directory
-    const configPath = path.join(newCategoryPath, '.config.json');
+    const categories = path.join(process.cwd(), 'public', 'blog-content', 'categories');
+    const source = path.join(categories, currentSlug);
+    const target = path.join(categories, slug);
+    const moving = source !== target;
+    if (!(await entry(source))?.isDirectory()) {
+      return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+    }
+    if (moving && await entry(target)) {
+      return NextResponse.json({ error: 'A category with this slug already exists' }, { status: 400 });
+    }
+
+    const redirects = moving && includePublishedSlugs === true ? await publishedSlugs(source) : undefined;
     const config = {
       name: categoryData.name,
       description: categoryData.description || '',
@@ -150,12 +125,25 @@ export async function PUT(
       updatedAt: new Date().toISOString()
     };
 
-    await fs.writeFile(configPath, JSON.stringify(config, null, 2));
+    // Stage the config without touching the current one. One directory move
+    // carries every post, including drafts, before the new config is installed.
+    const temporary = '.' + randomUUID() + '.tmp';
+    let moved = false;
+    try {
+      await fs.writeFile(path.join(source, temporary), JSON.stringify(config, null, 2), { flag: 'wx' });
+      if (moving) {
+        await fs.rename(source, target);
+        moved = true;
+      }
+      await fs.rename(path.join(target, temporary), path.join(target, '.config.json'));
+    } catch (error) {
+      await fs.rm(path.join(moved ? target : source, temporary), { force: true });
+      if (moved) await fs.rename(target, source);
+      throw error;
+    }
+    revalidateBlog();
 
-    return NextResponse.json({ 
-      success: true,
-      newSlug: targetSlug
-    });
+    return NextResponse.json({ success: true, newSlug: slug, publishedSlugs: redirects });
   } catch (error) {
     console.error('Error updating category:', error);
     return NextResponse.json(
@@ -174,6 +162,9 @@ export async function DELETE(
 
   try {
     const { slug } = await params;
+    if (!isValidCategorySlug(slug)) {
+      return NextResponse.json({ error: 'Invalid category slug' }, { status: 400 });
+    }
     const categoriesDir = path.join(process.cwd(), 'public', 'blog-content', 'categories');
     const categoryPath = path.join(categoriesDir, slug);
 
@@ -202,6 +193,7 @@ export async function DELETE(
 
     // Delete category directory
     await fs.rmdir(categoryPath, { recursive: true });
+    revalidateBlog();
 
     return NextResponse.json({ success: true });
   } catch (error) {

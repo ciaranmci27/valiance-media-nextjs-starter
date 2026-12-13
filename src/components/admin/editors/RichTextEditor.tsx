@@ -53,6 +53,7 @@ interface ActiveFormats {
   justifyRight: boolean;
   blockTag: string;
   isLink: boolean;
+  inlineCode: boolean;
   linkUrl: string;
 }
 
@@ -148,15 +149,13 @@ const DEFAULT_FORMATS: ActiveFormats = {
   justifyRight: false,
   blockTag: 'p',
   isLink: false,
+  inlineCode: false,
   linkUrl: '',
 };
 
 // ─── Utilities ───────────────────────────────────────────────────────
 
-function getTextStats(html: string): { words: number; chars: number } {
-  const div = document.createElement('div');
-  div.innerHTML = html;
-  const text = div.textContent || div.innerText || '';
+function getTextStats(text: string) {
   const trimmed = text.trim();
   return {
     words: trimmed ? trimmed.split(/\s+/).length : 0,
@@ -213,8 +212,7 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
 
   const [activeFormats, setActiveFormats] = useState<ActiveFormats>(DEFAULT_FORMATS);
   const [isSourceView, setIsSourceView] = useState(false);
-  const [wordCount, setWordCount] = useState(0);
-  const [charCount, setCharCount] = useState(0);
+  const [{ words: wordCount, chars: charCount }, setStats] = useState({ words: 0, chars: 0 });
 
   // ─── Helpers ─────────────────────────────────────────────────────
 
@@ -223,9 +221,7 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
       const newContent = editorRef.current.innerHTML;
       contentRef.current = newContent;
       onChange(newContent);
-      const stats = getTextStats(newContent);
-      setWordCount(stats.words);
-      setCharCount(stats.chars);
+      setStats(getTextStats(editorRef.current.textContent || ''));
     }
   }, [onChange]);
 
@@ -271,7 +267,10 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
 
     const linkInfo = getLinkInfo();
 
+    const anchor = sel.anchorNode;
+    const element = anchor instanceof Element ? anchor : anchor.parentElement;
     setActiveFormats({
+      inlineCode: Boolean(element?.closest('code')),
       bold: document.queryCommandState('bold'),
       italic: document.queryCommandState('italic'),
       underline: document.queryCommandState('underline'),
@@ -407,9 +406,7 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
       }
       contentRef.current = sourceHtml;
       onChange(sourceHtml);
-      const stats = getTextStats(sourceHtml);
-      setWordCount(stats.words);
-      setCharCount(stats.chars);
+      setStats(getTextStats(editorRef.current?.textContent || ''));
     } else {
       // Switching from WYSIWYG to source: sync textarea value
       if (sourceTextareaRef.current && editorRef.current) {
@@ -447,19 +444,7 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
     if (item.id === 'unlink') {
       return activeFormats.isLink;
     }
-    if (item.id === 'inline-code') {
-      // Check if inside a <code> element
-      const sel = window.getSelection();
-      if (sel && sel.anchorNode && editorRef.current?.contains(sel.anchorNode)) {
-        let node: Node | null = sel.anchorNode;
-        while (node && node !== editorRef.current) {
-          if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).tagName === 'CODE') {
-            return true;
-          }
-          node = node.parentNode;
-        }
-      }
-    }
+    if (item.id === 'inline-code') return activeFormats.inlineCode;
     return false;
   }, [activeFormats, isSourceView]);
 
@@ -504,22 +489,6 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
       editorRef.current.innerHTML = value || '';
       contentRef.current = value;
 
-      // Initial word/char counts
-      const stats = getTextStats(value);
-      setWordCount(stats.words);
-      setCharCount(stats.chars);
-
-      const handleInput = () => {
-        if (editorRef.current) {
-          const newContent = editorRef.current.innerHTML;
-          contentRef.current = newContent;
-          onChange(newContent);
-          const s = getTextStats(newContent);
-          setWordCount(s.words);
-          setCharCount(s.chars);
-        }
-      };
-
       const handlePaste = (e: ClipboardEvent) => {
         e.preventDefault();
         const html = e.clipboardData?.getData('text/html');
@@ -534,11 +503,11 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
       };
 
       const editor = editorRef.current;
-      editor.addEventListener('input', handleInput);
+      const frame = requestAnimationFrame(() => setStats(getTextStats(editor.textContent || '')));
       editor.addEventListener('paste', handlePaste);
 
       return () => {
-        editor.removeEventListener('input', handleInput);
+        cancelAnimationFrame(frame);
         editor.removeEventListener('paste', handlePaste);
       };
     }
@@ -559,9 +528,9 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
     if (editorRef.current && value !== contentRef.current && value !== editorRef.current.innerHTML) {
       editorRef.current.innerHTML = value || '';
       contentRef.current = value;
-      const stats = getTextStats(value);
-      setWordCount(stats.words);
-      setCharCount(stats.chars);
+      const editor = editorRef.current;
+      const frame = requestAnimationFrame(() => setStats(getTextStats(editor.textContent || '')));
+      return () => cancelAnimationFrame(frame);
     }
   }, [value]);
 
@@ -629,14 +598,15 @@ export default function RichTextEditor({ value, onChange, placeholder }: RichTex
         onChange={(e) => {
           contentRef.current = e.target.value;
           onChange(e.target.value);
-          const stats = getTextStats(e.target.value);
-          setWordCount(stats.words);
-          setCharCount(stats.chars);
+          const template = document.createElement('template');
+          template.innerHTML = e.target.value;
+          setStats(getTextStats(template.content.textContent || ''));
         }}
         spellCheck={false}
       />
       <div
         ref={editorRef}
+        onInput={triggerChange}
         className="editor-content"
         style={{ display: isSourceView ? 'none' : 'block' }}
         data-placeholder={placeholder || 'Start writing...'}
