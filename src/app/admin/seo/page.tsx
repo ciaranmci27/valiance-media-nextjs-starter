@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { toast } from '@/components/ui/feedback';
+import AdminBanner from '@/components/admin/ui/AdminBanner';
 import HealthTab from '@/components/admin/seo/HealthTab';
 import RobotsTab from '@/components/admin/seo/RobotsTab';
 import SitemapTab from '@/components/admin/seo/SitemapTab';
@@ -35,7 +37,6 @@ interface SEOStats {
   pagesWithMeta: number;
   pagesWithOG: number;
   sitemapPages: number;
-  indexedPages: number;
 }
 
 type TabId = 'health' | 'config' | 'redirects' | 'robots' | 'sitemap' | 'schema' | 'llms';
@@ -52,65 +53,86 @@ const TABS: { id: TabId; label: string }[] = [
 
 const TAB_IDS = TABS.map(t => t.id);
 
+const TAB_REQUESTS: Partial<Record<TabId, string>> = {
+  health: '/api/admin/seo?type=stats',
+  robots: '/api/admin/seo?type=robots',
+  schema: '/api/admin/seo?type=schema',
+  sitemap: '/api/admin/seo/sitemap',
+};
+
+interface TabData {
+  stats?: SEOStats;
+  content?: string;
+  config: { siteUrl?: string; schema?: any };
+  schemas?: Record<string, any>;
+  totalUrls?: number;
+  sitemaps?: Record<string, { count: number; entries: { url: string }[] }>;
+}
+
 export default function SEODashboard() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const tabParam = searchParams.get('tab') as TabId | null;
-  const [activeTab, setActiveTab] = useState<TabId>(
-    tabParam && TAB_IDS.includes(tabParam) ? tabParam : 'config'
+  const activeTab = tabParam && TAB_IDS.includes(tabParam) ? tabParam : 'config';
+  const [configInitialSection, setConfigInitialSection] = useState<string | undefined>(
+    () => {
+      const section = searchParams.get('section');
+      return section && ['basic', 'company', 'templates', 'opengraph', 'social', 'schema', 'robots', 'sitemap'].includes(section)
+        ? section : undefined;
+    }
   );
-  const [configInitialSection, setConfigInitialSection] = useState<string | undefined>(undefined);
-
-  /* data */
-  const [stats, setStats] = useState<SEOStats>({
-    totalPages: 0, pagesWithMeta: 0, pagesWithOG: 0, sitemapPages: 0, indexedPages: 0,
-  });
-  const [robotsTxt, setRobotsTxt] = useState('');
-  const [schemas, setSchemas] = useState<any>({});
-  const [seoConfig, setSeoConfig] = useState<any>(null);
-  const [sitemapData, setSitemapData] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [openedConfig, setOpenedConfig] = useState(activeTab === 'config');
+  const [openedRedirects, setOpenedRedirects] = useState(activeTab === 'redirects');
+  const [openedLlms, setOpenedLlms] = useState(activeTab === 'llms');
+  const [loaded, setLoaded] = useState<Partial<Record<TabId, TabData>>>({});
+  const [failed, setFailed] = useState<TabId | null>(null);
+  const [robotsDraft, setRobotsTxt] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const current = loaded[activeTab];
+  const stats = current?.stats;
+  const seoConfig = current?.config;
+  const robotsTxt = (activeTab === 'robots' ? robotsDraft : null) ?? current?.content ?? '';
+  const schemas = current?.schemas;
+  const sitemapData = loaded.sitemap;
 
-  /* sync URL -> state */
-  useEffect(() => {
-    const t = searchParams.get('tab') as TabId | null;
-    if (t && TAB_IDS.includes(t)) setActiveTab(t);
-  }, [searchParams]);
-
-  /* push state -> URL */
+  // Tab selection is local. Keep links shareable without requesting a new server tree.
   const navigate = useCallback((tab: TabId) => {
-    setActiveTab(tab);
-    router.replace(`?tab=${tab}`, { scroll: false });
-  }, [router]);
-
-  /* fetch all SEO data */
-  useEffect(() => {
-    const fetchSEOData = async () => {
-      setIsLoading(true);
-      try {
-        const [statsRes, robotsRes, schemaRes, configRes, sitemapRes] = await Promise.all([
-          fetch('/api/admin/seo?type=stats'),
-          fetch('/api/admin/seo?type=robots'),
-          fetch('/api/admin/seo?type=schema'),
-          fetch('/api/admin/seo'),
-          fetch('/api/admin/seo/sitemap'),
-        ]);
-
-        if (statsRes.ok) { const d = await statsRes.json(); setStats(d.stats); }
-        if (robotsRes.ok) { const d = await robotsRes.json(); setRobotsTxt(d.content); }
-        if (schemaRes.ok) { const d = await schemaRes.json(); setSchemas(d.schemas); }
-        if (configRes.ok) { const d = await configRes.json(); setSeoConfig(d.config); }
-        if (sitemapRes.ok) { const d = await sitemapRes.json(); setSitemapData(d); }
-      } catch (error) {
-        console.error('Error fetching SEO data:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchSEOData();
+    window.history.replaceState(null, '', `?tab=${tab}`);
   }, []);
+
+  // Mount each editor on first use and keep its draft when switching tabs.
+  useEffect(() => {
+    if (activeTab === 'config') setOpenedConfig(true);
+    if (activeTab === 'redirects') setOpenedRedirects(true);
+    if (activeTab === 'llms') setOpenedLlms(true);
+  }, [activeTab]);
+
+  useEffect(() => {
+    const invalidate = () => {
+      setLoaded({});
+      setFailed(null);
+    };
+    window.addEventListener('siteConfigSaved', invalidate);
+    return () => window.removeEventListener('siteConfigSaved', invalidate);
+  }, []);
+
+  useEffect(() => {
+    const url = TAB_REQUESTS[activeTab];
+    if (!url || loaded[activeTab] || failed === activeTab) return;
+    const controller = new AbortController();
+    async function load(endpoint: string) {
+      try {
+        const res = await fetch(endpoint, { signal: controller.signal });
+        if (!res.ok) throw new Error('Could not load this SEO tab');
+        const data: TabData = await res.json();
+        if (!controller.signal.aborted) setLoaded(prev => ({ ...prev, [activeTab]: data }));
+      } catch {
+        if (!controller.signal.aborted) setFailed(activeTab);
+      }
+    }
+    void load(url);
+    return () => controller.abort();
+  }, [activeTab, loaded, failed]);
 
   const handleRobotsUpdate = async () => {
     setIsSaving(true);
@@ -120,31 +142,16 @@ export default function SEODashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'robots', data: { content: robotsTxt } })
       });
-      setTimeout(() => setIsSaving(false), res.ok ? 1000 : 0);
-    } catch (error) {
-      console.error('Error updating robots.txt:', error);
+      if (!res.ok) throw new Error('Robots file could not be saved');
+      setLoaded(prev => ({ ...prev, health: undefined, robots: prev.robots && { ...prev.robots, content: robotsTxt } }));
+      setRobotsTxt(draft => draft === robotsTxt ? null : draft);
+      toast.success('Robots.txt saved');
+    } catch {
+      toast.error('Could not save robots.txt. Your changes are still here.');
+    } finally {
       setIsSaving(false);
     }
   };
-
-  /* Skeleton loader */
-  if (isLoading) {
-    return (
-      <div className="max-w-7xl mx-auto flex flex-col gap-6 animate-fade-up">
-        <div className="hidden md:block">
-          <div className="skeleton" style={{ width: '200px', height: '36px', marginBottom: '12px' }} />
-          <div className="skeleton" style={{ width: '340px', height: '20px' }} />
-        </div>
-        <div className="skeleton" style={{ height: '44px' }} />
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="skeleton" style={{ height: '110px', borderRadius: 'var(--radius-lg)' }} />
-          ))}
-        </div>
-        <div className="skeleton" style={{ height: '300px', borderRadius: 'var(--radius-lg)' }} />
-      </div>
-    );
-  }
 
   return (
     <div className="max-w-7xl mx-auto flex flex-col gap-6 animate-fade-up">
@@ -172,17 +179,28 @@ export default function SEODashboard() {
       </div>
 
       {/* Tab content */}
-      {activeTab === 'health' && (
+      {failed === activeTab ? (
+        <AdminBanner variant="error">
+          Could not load this section.{' '}
+          <button className="underline" onClick={() => setFailed(null)}>Try again</button>
+        </AdminBanner>
+      ) : TAB_REQUESTS[activeTab] && !current && (
+        <div role="status" aria-label="Loading SEO data" className="skeleton h-64" />
+      )}
+
+      {activeTab === 'health' && stats && (
         <HealthTab stats={stats} seoConfig={seoConfig} robotsTxt={robotsTxt} onNavigate={(tab) => navigate(tab as TabId)} />
       )}
 
       <div style={{ display: activeTab === 'config' ? 'block' : 'none' }}>
-        <SEOConfigEditor initialSection={configInitialSection} />
+        {(openedConfig || activeTab === 'config') && <SEOConfigEditor initialSection={configInitialSection} />}
       </div>
 
-      {activeTab === 'redirects' && <RedirectsManager />}
+      <div hidden={activeTab !== 'redirects'}>
+        {(openedRedirects || activeTab === 'redirects') && <RedirectsManager />}
+      </div>
 
-      {activeTab === 'robots' && (
+      {activeTab === 'robots' && current && (
         <RobotsTab
           robotsTxt={robotsTxt}
           onRobotsTxtChange={setRobotsTxt}
@@ -192,11 +210,11 @@ export default function SEODashboard() {
         />
       )}
 
-      {activeTab === 'sitemap' && (
+      {activeTab === 'sitemap' && current && (
         <SitemapTab sitemapData={sitemapData} seoConfig={seoConfig} />
       )}
 
-      {activeTab === 'schema' && (
+      {activeTab === 'schema' && current && (
         <SchemaTab
           seoConfig={seoConfig}
           schemas={schemas}
@@ -205,7 +223,9 @@ export default function SEODashboard() {
         />
       )}
 
-      {activeTab === 'llms' && <LlmsTab />}
+      <div hidden={activeTab !== 'llms'}>
+        {(openedLlms || activeTab === 'llms') && <LlmsTab />}
+      </div>
     </div>
   );
 }

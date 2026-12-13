@@ -1,46 +1,20 @@
+import type { BlogSummary } from '@/lib/blog/blog-types';
 import { MetadataRoute } from 'next';
 import { seoConfig } from '../config';
-import { loadCategoriesWithPosts, loadBlogPosts } from '@/lib/blog/blog-utils';
-import { BlogPost } from '@/lib/blog/blog-types';
+import { getSiteUrl } from '../site-url';
+import { loadCategoriesWithPosts, loadBlogSummaries } from '@/lib/blog/blog-utils';
+import { filterRealPosts } from './sitemap-utils';
 
 /**
  * Categories Sitemap - Contains blog categories and blog index
  * This includes the main blog page and all category listing pages
  */
 
-/**
- * Filter posts to only real, publishable content (not examples/drafts)
- */
-function filterRealPosts(allPosts: BlogPost[]): BlogPost[] {
+export async function sitemapCategories(customBaseUrl?: string, published?: BlogSummary[]): Promise<MetadataRoute.Sitemap> {
+  const baseUrl = customBaseUrl || getSiteUrl();
   const sitemapConfig = seoConfig.sitemap;
 
-  return allPosts.filter((post) => {
-    if (post.draft) return false;
-    if (post.excludeFromSearch) return false;
-
-    const hasExcludedPattern = sitemapConfig.excludedBlogPatterns.some(pattern =>
-      post.slug.toLowerCase().includes(pattern.toLowerCase())
-    );
-    if (hasExcludedPattern) return false;
-
-    return true;
-  });
-}
-
-/**
- * Helper: check if a category has real user content using a pre-loaded posts array
- */
-function categoryHasRealContent(categorySlug: string, realPosts: BlogPost[]): boolean {
-  return realPosts.some(post => post.category === categorySlug);
-}
-
-export async function sitemapCategories(customBaseUrl?: string): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = customBaseUrl || (seoConfig as any).siteUrl;
-  const sitemapConfig = seoConfig.sitemap;
-
-  // Load all posts once, filter to real content
-  const allPosts = await loadBlogPosts();
-  const realPosts = filterRealPosts(allPosts);
+  const realPosts = published ?? filterRealPosts(await loadBlogSummaries());
 
   // Only generate categories sitemap if there's real blog content
   if (realPosts.length === 0) {
@@ -60,10 +34,7 @@ export async function sitemapCategories(customBaseUrl?: string): Promise<Metadat
 
   // Add category pages (only those with real content)
   try {
-    const categories = await loadCategoriesWithPosts();
-    const categoriesWithContent = categories.filter(category =>
-      categoryHasRealContent(category.slug, realPosts)
-    );
+    const categoriesWithContent = await loadCategoriesWithPosts(realPosts);
 
     const categoryPages = categoriesWithContent.map((category) => ({
       url: `${baseUrl}/blog/${category.slug}`,

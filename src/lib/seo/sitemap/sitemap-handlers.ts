@@ -6,8 +6,8 @@
  * location for all SEO-related routing.
  */
 
-import { seoConfig } from '../config';
-import { loadBlogPosts } from '@/lib/blog/blog-utils';
+import { getSiteUrl } from '../site-url';
+import { loadBlogSummaries } from '@/lib/blog/blog-utils';
 import { hasRealBlogPosts, hasRealBlogCategories } from './sitemap-utils';
 import { sitemapPages } from './sitemap-pages';
 import { sitemapBlogPosts } from './sitemap-blog-posts';
@@ -22,7 +22,7 @@ function getBaseUrl(request: Request): string {
   const url = new URL(request.url);
   return process.env.NODE_ENV === 'development'
     ? `${url.protocol}//${url.host}`
-    : (seoConfig as any).siteUrl;
+    : getSiteUrl();
 }
 
 /**
@@ -59,7 +59,7 @@ export async function handleSitemapIndex(request: Request): Promise<Response> {
   const lastModified = new Date().toISOString();
 
   // Load posts once and pass to both checks to avoid N+1
-  const allPosts = await loadBlogPosts();
+  const allPosts = await loadBlogSummaries();
 
   // Build sitemaps array dynamically based on available content
   const sitemaps: string[] = [];

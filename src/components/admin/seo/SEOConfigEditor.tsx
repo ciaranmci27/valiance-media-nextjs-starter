@@ -167,6 +167,7 @@ export default function SEOConfigEditor({ initialSection = 'basic' }: SEOConfigE
 
 
   const handleSave = async () => {
+    if (!config) return;
     setIsSaving(true);
     try {
       const res = await fetch('/api/admin/seo/config', {
@@ -177,6 +178,9 @@ export default function SEOConfigEditor({ initialSection = 'basic' }: SEOConfigE
 
       if (res.ok) {
         const data = await res.json();
+        window.dispatchEvent(new CustomEvent('siteConfigSaved', {
+          detail: { siteName: config.siteName, siteUrl: config.siteUrl },
+        }));
         if (data.warning) {
           toast.warning(`${data.message}. ${data.warning}`);
         } else {
@@ -219,7 +223,8 @@ export default function SEOConfigEditor({ initialSection = 'basic' }: SEOConfigE
   if (!config) {
     return (
       <div className="text-center py-8">
-        <p className="text-body" style={{ color: 'var(--color-text-secondary)' }}>No configuration found</p>
+        <p className="text-body" style={{ color: 'var(--color-text-secondary)' }}>Could not load the configuration.</p>
+        <AdminButton size="sm" onClick={fetchConfig}>Try again</AdminButton>
       </div>
     );
   }

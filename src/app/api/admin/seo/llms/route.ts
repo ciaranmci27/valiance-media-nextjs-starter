@@ -6,50 +6,18 @@ import {
   KNOWN_AI_CRAWLERS,
   type LlmsSettings,
 } from '@/lib/seo/llms-settings';
-import { cachedLoadBlogPosts } from '@/lib/blog/blog-utils';
-import { getAllPages } from '@/lib/pages/page-utils-server';
-import { loadPageSeoConfig } from '@/lib/seo/page-seo-utils';
+import { loadLlmsPages, loadLlmsPosts } from '@/lib/llms/index-pages';
 
 export const dynamic = 'force-dynamic';
-
-// Quick counts so the admin tab can show "what will appear in llms.txt"
-// without re-implementing the route's filter logic in the browser.
-async function gatherStats() {
-  const [pages, posts] = await Promise.all([
-    getAllPages().catch(() => []),
-    cachedLoadBlogPosts().catch(() => []),
-  ]);
-
-  let indexedPages = 0;
-  for (const page of pages) {
-    if (page.isDynamicRoute || page.draft) continue;
-    const lookupSlug = page.isHomePage ? '' : page.slug;
-    const pageSeoPath = lookupSlug === '' ? '/' : `/${lookupSlug}`;
-    try {
-      const config = await loadPageSeoConfig(pageSeoPath);
-      if (config?.seo?.noIndex) continue;
-      if (config?.sitemap?.exclude) continue;
-      if (config?.llms?.exclude) continue;
-    } catch {
-      // If the seo-config read fails, err on the side of counting the page.
-    }
-    indexedPages += 1;
-  }
-
-  const indexedPosts = posts.filter(
-    (p) => !p.draft && !p.excludeFromSearch && !!p.category,
-  ).length;
-
-  return { indexedPages, indexedPosts };
-}
 
 export async function GET() {
   const auth = await requireAuth();
   if (!auth.authenticated) return auth.response;
 
   try {
-    const settings = await getLlmsSettings();
-    const stats = await gatherStats();
+    // Use the same exclusions as the public llms.txt index.
+    const [settings, pages, posts] = await Promise.all([getLlmsSettings(), loadLlmsPages(), loadLlmsPosts()]);
+    const stats = { indexedPages: pages.length, indexedPosts: posts.length };
     return NextResponse.json({ settings, stats, knownCrawlers: KNOWN_AI_CRAWLERS });
   } catch (error) {
     console.error('Error reading llms settings:', error);

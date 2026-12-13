@@ -35,6 +35,10 @@ interface BlogPost {
 }
 
 interface DashboardStats {
+  analyticsEnabled: boolean;
+  seoConfigured: boolean;
+  sitemapRoutes: number | null;
+  totalPages: number;
   totalPosts: number;
   publishedPosts: number;
   draftPosts: number;
@@ -42,14 +46,6 @@ interface DashboardStats {
   categories: { [key: string]: number };
   recentPosts: BlogPost[];
   popularTags: { tag: string; count: number }[];
-}
-
-interface SystemStatus {
-  emailConfigured: boolean;
-  analyticsEnabled: boolean;
-  seoOptimized: boolean;
-  sitemapGenerated: boolean;
-  totalPages: number;
 }
 
 function DashboardSkeleton() {
@@ -79,67 +75,40 @@ function DashboardSkeleton() {
 
 export default function DashboardContent() {
   const router = useRouter();
-  const [systemStatus, setSystemStatus] = useState<SystemStatus>({
-    emailConfigured: false,
-    analyticsEnabled: false,
-    seoOptimized: false,
-    sitemapGenerated: false,
-    totalPages: 0,
-  });
-  const [stats, setStats] = useState<DashboardStats>({
-    totalPosts: 0,
-    publishedPosts: 0,
-    draftPosts: 0,
-    featuredPosts: 0,
-    categories: {},
-    recentPosts: [],
-    popularTags: [],
-  });
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    fetchDashboardData();
-    checkSystemStatus();
-  }, []);
-
-  const checkSystemStatus = async () => {
-    try {
-      const analyticsResponse = await fetch('/api/admin/settings/analytics');
-      const analyticsData = analyticsResponse.ok ? await analyticsResponse.json() : {};
-
-      const pagesResponse = await fetch('/api/admin/pages');
-      const pagesData = pagesResponse.ok ? await pagesResponse.json() : { pages: [] };
-
-      setSystemStatus({
-        emailConfigured: false,
-        analyticsEnabled: !!(analyticsData.googleAnalyticsId || analyticsData.facebookPixelId),
-        seoOptimized: true,
-        sitemapGenerated: true,
-        totalPages: pagesData.pages?.length || 0,
-      });
-    } catch (error) {
-      console.error('Error checking system status:', error);
-    }
-  };
-
-  const fetchDashboardData = async () => {
-    try {
-      const response = await fetch('/api/admin/dashboard');
-      if (response.status === 401) {
-        router.push('/admin/login');
-        return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch('/api/admin/dashboard', { signal: controller.signal });
+        if (response.status === 401) {
+          router.push('/admin/login');
+          return;
+        }
+        if (!response.ok) throw new Error('Failed to fetch dashboard data');
+        const data = await response.json();
+        if (!controller.signal.aborted) setStats(data);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error('Error fetching dashboard data:', error);
+        setFailed(true);
       }
-      if (!response.ok) throw new Error('Failed to fetch dashboard data');
-      const data = await response.json();
-      setStats(data);
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-    } finally {
-      setLoading(false);
     }
-  };
+    void load();
+    return () => controller.abort();
+  }, [router]);
 
-  if (loading) return <DashboardSkeleton />;
+  if (failed) {
+    return (
+      <div role="alert" className="dash-empty-state">
+        <p>Could not load the dashboard.</p>
+        <button className="dash-card-link" onClick={() => window.location.reload()}>Try again</button>
+      </div>
+    );
+  }
+  if (!stats) return <DashboardSkeleton />;
 
   const publishRate = stats.totalPosts > 0 ? Math.round((stats.publishedPosts / stats.totalPosts) * 100) : 0;
 
@@ -164,7 +133,7 @@ export default function DashboardContent() {
     },
     {
       label: 'Pages',
-      value: systemStatus.totalPages,
+      value: stats.totalPages,
       icon: DocumentIcon,
       href: '/admin/pages',
     },
@@ -180,9 +149,9 @@ export default function DashboardContent() {
 
   const systemItems = [
     { label: 'Storage', value: 'Local Files', ok: true, icon: ServerStackIcon },
-    { label: 'Analytics', value: systemStatus.analyticsEnabled ? 'Active' : 'Inactive', ok: systemStatus.analyticsEnabled, icon: ChartBarIcon },
-    { label: 'SEO', value: systemStatus.seoOptimized ? 'Optimized' : 'Needs Work', ok: systemStatus.seoOptimized, icon: GlobeAltIcon },
-    { label: 'Sitemap', value: systemStatus.sitemapGenerated ? 'Generated' : 'Missing', ok: systemStatus.sitemapGenerated, icon: MapIcon },
+    { label: 'Analytics', value: stats.analyticsEnabled ? 'Configured' : 'Not configured', ok: stats.analyticsEnabled, icon: ChartBarIcon },
+    { label: 'SEO basics', value: stats.seoConfigured ? 'Configured' : 'Incomplete', ok: stats.seoConfigured, icon: GlobeAltIcon },
+    { label: 'Sitemap', value: stats.sitemapRoutes === null ? 'Unavailable' : `${stats.sitemapRoutes} static route${stats.sitemapRoutes === 1 ? '' : 's'}`, ok: (stats.sitemapRoutes ?? 0) > 0, icon: MapIcon },
   ];
 
   const formatDate = (dateStr: string) => {

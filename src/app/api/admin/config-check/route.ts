@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
 import { requireAuth } from '@/lib/admin/require-auth';
+import { requiredSiteSettings, siteSettings } from '@/lib/admin/site-status';
+import { hasAnalytics } from '@/lib/seo/has-analytics';
 
 export const runtime = 'nodejs';
 
@@ -21,76 +23,71 @@ export async function GET() {
   const warnings: ConfigWarning[] = [];
 
   try {
-    // Import the actual seo config to check runtime values
-    const { seoConfig } = await import('@/lib/seo/config');
-    
     // Check critical SEO fields - Site URL
-    const siteUrl = (seoConfig as any).siteUrl || process.env.NEXT_PUBLIC_SITE_URL || '';
-    if (!siteUrl || siteUrl === '' || siteUrl === 'https://yourdomain.com') {
+    const { hasName, hasUrl } = requiredSiteSettings();
+    if (!hasUrl) {
       warnings.push({
         type: 'error',
         message: 'Site URL is not configured. This is required for proper SEO, sitemap generation, and social sharing.',
         action: {
           label: 'Configure Site URL',
-          href: '/admin/seo?section=basic'
+          href: '/admin/seo?tab=config&section=basic'
         }
       });
     }
 
     // Check if siteName is empty
-    const siteName = (seoConfig as any).siteName || (seoConfig.openGraph as any)?.siteName;
-    if (!siteName || siteName === '') {
+    if (!hasName) {
       warnings.push({
         type: 'error',
         message: 'Site Name is not configured. This appears in page titles and meta tags.',
         action: {
           label: 'Set Site Name',
-          href: '/admin/seo?section=basic'
+          href: '/admin/seo?tab=config&section=basic'
         }
       });
     }
 
     // Check if company name is empty
-    const configWithCompany = seoConfig as any;
-    if (!configWithCompany.company?.name || configWithCompany.company.name === '') {
+    if (!siteSettings.company?.name?.trim()) {
       warnings.push({
         type: 'warning',
         message: 'Company information is not configured. This affects schema markup and search appearance.',
         action: {
           label: 'Add Company Info',
-          href: '/admin/seo?section=company'
+          href: '/admin/seo?tab=config&section=company'
         }
       });
     }
 
-    // Check if default title is empty
-    if (!configWithCompany.defaultTitle || configWithCompany.defaultTitle === '') {
+    // Pages without a custom title fall back to the site name.
+    if (!hasName && !siteSettings.defaultTitle?.trim()) {
       warnings.push({
         type: 'warning',
         message: 'Default page title is not set. Pages without custom titles will have no title.',
         action: {
           label: 'Set Default Title',
-          href: '/admin/seo?section=templates'
+          href: '/admin/seo?tab=config&section=templates'
         }
       });
     }
 
     // Check if default description is empty
-    if (!configWithCompany.defaultDescription || configWithCompany.defaultDescription === '') {
+    if (!siteSettings.defaultDescription?.trim()) {
       warnings.push({
         type: 'warning',
         message: 'Default meta description is not set. This affects search result snippets.',
         action: {
           label: 'Set Default Description',
-          href: '/admin/seo?section=templates'
+          href: '/admin/seo?tab=config&section=templates'
         }
       });
     }
 
     // Check Open Graph image
-    if (seoConfig.openGraph?.defaultImage) {
+    if (siteSettings.openGraph?.defaultImage) {
       // Check if the file exists
-      const ogImagePath = path.join(process.cwd(), 'public', seoConfig.openGraph.defaultImage.replace(/^\//, ''));
+      const ogImagePath = path.join(process.cwd(), 'public', siteSettings.openGraph.defaultImage.replace(/^\//, ''));
       try {
         await fs.access(ogImagePath);
       } catch {
@@ -99,7 +96,7 @@ export async function GET() {
           message: 'Default Open Graph image is missing. Social media shares will have no preview image.',
           action: {
             label: 'Configure OG Image',
-            href: '/admin/seo?section=opengraph'
+            href: '/admin/seo?tab=config&section=opengraph'
           }
         });
       }
@@ -122,16 +119,16 @@ export async function GET() {
     const pagesConfigPath = path.join(process.cwd(), 'public', 'pages-config.json');
     try {
       const pagesConfig = await fs.readFile(pagesConfigPath, 'utf-8');
-      const pages = JSON.parse(pagesConfig);
-      
+      const { pages } = JSON.parse(pagesConfig);
+
       // Check if there are any pages with obvious placeholder content
-      const hasPlaceholderContent = pages.some((page: any) => 
-        page.content?.includes('Lorem ipsum') || 
+      const hasPlaceholderContent = pages.some((page: { content?: string; title?: string }) =>
+        page.content?.includes('Lorem ipsum') ||
         page.content?.includes('placeholder') ||
         page.title?.toLowerCase().includes('example') ||
         page.title?.toLowerCase().includes('test')
       );
-      
+
       if (hasPlaceholderContent) {
         warnings.push({
           type: 'warning',
@@ -147,20 +144,13 @@ export async function GET() {
     }
 
     // Check analytics configuration
-    const hasAnalytics = !!(
-      process.env.NEXT_PUBLIC_GA_ID ||
-      process.env.NEXT_PUBLIC_FB_PIXEL_ID ||
-      process.env.NEXT_PUBLIC_HOTJAR_ID ||
-      process.env.NEXT_PUBLIC_CLARITY_ID
-    );
-
     if (!hasAnalytics) {
       warnings.push({
         type: 'warning',
         message: 'No analytics tools configured. Consider adding Google Analytics or other tracking.',
         action: {
           label: 'Setup Analytics',
-          href: '/admin/seo?section=basic'
+          href: '/admin/analytics'
         }
       });
     }
@@ -168,6 +158,6 @@ export async function GET() {
     return NextResponse.json({ warnings });
   } catch (error) {
     console.error('Error checking configuration:', error);
-    return NextResponse.json({ warnings: [] });
+    return NextResponse.json({ error: 'Failed to check configuration' }, { status: 500 });
   }
 }

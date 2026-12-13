@@ -13,7 +13,6 @@ interface SEOStats {
   pagesWithMeta: number;
   pagesWithOG: number;
   sitemapPages: number;
-  indexedPages: number;
 }
 
 interface HealthTabProps {
@@ -24,8 +23,8 @@ interface HealthTabProps {
 }
 
 export default function HealthTab({ stats, seoConfig, robotsTxt, onNavigate }: HealthTabProps) {
-  const metaCoverage = stats.totalPages > 0 ? Math.round((stats.pagesWithMeta / stats.totalPages) * 100) : 0;
-  const ogCoverage = stats.totalPages > 0 ? Math.round((stats.pagesWithOG / stats.totalPages) * 100) : 0;
+  const metaCoverage = stats.totalPages > 0 ? Math.floor((stats.pagesWithMeta / stats.totalPages) * 100) : 0;
+  const ogCoverage = stats.totalPages > 0 ? Math.floor((stats.pagesWithOG / stats.totalPages) * 100) : 0;
   const hasRobots = robotsTxt.trim().length > 0;
   const hasSitemap = robotsTxt.toLowerCase().includes('sitemap:');
   const schemaCount = seoConfig?.schema?.activeTypes ? Object.values(seoConfig.schema.activeTypes).filter(Boolean).length : 0;
@@ -34,7 +33,7 @@ export default function HealthTab({ stats, seoConfig, robotsTxt, onNavigate }: H
   const checks = [
     {
       label: 'Meta Tags',
-      desc: metaCoverage === 100 ? 'All pages have title & description' : `${stats.pagesWithMeta}/${stats.totalPages} pages have meta tags`,
+      desc: metaCoverage === 100 ? 'All checked pages and articles have titles and descriptions' : `${stats.pagesWithMeta}/${stats.totalPages} pages have meta tags`,
       ok: metaCoverage === 100,
       warn: metaCoverage > 0 && metaCoverage < 100,
       action: { label: 'Configure', tab: 'config' },
@@ -42,7 +41,7 @@ export default function HealthTab({ stats, seoConfig, robotsTxt, onNavigate }: H
     },
     {
       label: 'Open Graph',
-      desc: ogCoverage === 100 ? 'All pages have social sharing tags' : `${stats.pagesWithOG}/${stats.totalPages} pages have OG tags`,
+      desc: ogCoverage === 100 ? 'All checked pages and articles have social sharing images' : `${stats.pagesWithOG}/${stats.totalPages} pages have social sharing images`,
       ok: ogCoverage === 100,
       warn: ogCoverage > 0 && ogCoverage < 100,
       action: { label: 'Configure', tab: 'config' },
@@ -50,7 +49,7 @@ export default function HealthTab({ stats, seoConfig, robotsTxt, onNavigate }: H
     },
     {
       label: 'Sitemap',
-      desc: stats.sitemapPages > 0 ? `${stats.sitemapPages} URLs indexed across all sitemaps` : 'No URLs in sitemap',
+      desc: stats.sitemapPages > 0 ? `${stats.sitemapPages} unique URLs listed across all sitemaps` : 'No URLs in sitemap',
       ok: stats.sitemapPages > 0,
       warn: false,
       action: { label: 'View Sitemap', tab: 'sitemap' },
@@ -190,8 +189,8 @@ export default function HealthTab({ stats, seoConfig, robotsTxt, onNavigate }: H
 
       <AdminBanner>
         <p>
-          These checks reflect the current state of your SEO configuration.
-          Address warnings to improve search engine visibility and ensure all pages are properly indexed.
+          Coverage checks configured titles, descriptions and sharing images for sitemap pages and articles.
+          Sitemap listings do not confirm search engine indexing.
         </p>
       </AdminBanner>
     </div>

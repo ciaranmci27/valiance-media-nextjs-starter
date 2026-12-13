@@ -1,7 +1,8 @@
 import { MetadataRoute } from 'next';
 import { seoConfig } from '../config';
+import { getSiteUrl } from '../site-url';
 import { loadPageSeoConfig } from '@/lib/seo/page-seo-utils';
-import { loadBlogPosts } from '@/lib/blog/blog-utils';
+import { hasRealBlogPosts } from './sitemap-utils';
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -17,106 +18,51 @@ interface StaticRoute {
  * This dynamically includes all pages with SEO configurations
  */
 export async function sitemapPages(customBaseUrl?: string): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = customBaseUrl || (seoConfig as any).siteUrl || process.env.NEXT_PUBLIC_SITE_URL || 'https://example.com';
+  const pages = await sitemapPageDetails(customBaseUrl);
+  return pages.map(page => page.entry);
+}
+
+// Keep page settings alongside entries for health checks without a second file read.
+export async function sitemapPageDetails(customBaseUrl?: string, hasPosts?: boolean) {
+  const baseUrl = customBaseUrl || getSiteUrl();
   const sitemapConfig = seoConfig.sitemap;
 
-  let staticRoutes: StaticRoute[] = [];
+  const staticRoutes = await publicPageRoutes();
 
-  try {
-    // Try to load dynamically generated routes
-    const generatedRoutesPath = path.join(process.cwd(), 'src', 'lib', 'seo', 'sitemap', 'generated-sitemap-routes.json');
+  const includeBlog = staticRoutes.some(page => page.route === '/blog')
+    && (hasPosts ?? await hasRealBlogPosts());
 
-    try {
-      const generatedData = JSON.parse(await fs.readFile(generatedRoutesPath, 'utf-8'));
-      staticRoutes = generatedData.staticRoutes.map((r: any) => ({
-        route: r.route,
-        defaultPriority: r.priority,
-        defaultChangeFreq: r.changeFrequency
-      }));
+  const details = await Promise.all(staticRoutes.map(async ({ route, defaultPriority, defaultChangeFreq }) => {
+    if ((route === '/blog' && !includeBlog) || sitemapConfig.excludedPages.includes(route)) return [];
+    const config = await loadPageSeoConfig(route || '/');
+    if (config?.metadata?.contentType === 'programmatic-seo' || config?.sitemap?.exclude) return [];
 
-      console.log(`Loaded ${staticRoutes.length} routes from generated sitemap`);
-    } catch {
-      console.warn('Generated sitemap routes not found, using fallback static routes');
-      // Fallback to static routes if generated file doesn't exist
-      staticRoutes = getFallbackStaticRoutes(sitemapConfig);
-    }
-  } catch (error) {
-    console.error('Error loading generated sitemap routes:', error);
-    // Fallback to static routes on error
-    staticRoutes = getFallbackStaticRoutes(sitemapConfig);
-  }
-
-  // Special handling for /blog page - check if there are published posts
-  let hasPublishedBlogPosts = false;
-  try {
-    const allBlogPosts = await loadBlogPosts();
-
-    // Use the same filtering logic as sitemap-blog-posts.ts
-    const publishedBlogPosts = allBlogPosts.filter((post) => {
-      // Exclude drafts
-      if (post.draft) return false;
-
-      // Exclude posts marked to exclude from search
-      if (post.excludeFromSearch) return false;
-
-      // Exclude posts with example patterns in filename
-      const hasExcludedPattern = sitemapConfig.excludedBlogPatterns.some(pattern =>
-        post.slug.toLowerCase().includes(pattern.toLowerCase())
-      );
-      if (hasExcludedPattern) return false;
-
-      return true;
-    });
-
-    hasPublishedBlogPosts = publishedBlogPosts.length > 0;
-  } catch (error) {
-    console.warn('Error checking blog posts for sitemap:', error);
-    hasPublishedBlogPosts = false;
-  }
-
-  // Filter and build sitemap entries with page-level configuration support
-  const entries: MetadataRoute.Sitemap = [];
-
-  for (const { route, defaultPriority, defaultChangeFreq } of staticRoutes) {
-    // Special rule: Exclude /blog if no published posts exist
-    if (route === '/blog' && !hasPublishedBlogPosts) {
-      console.log('Excluding /blog from sitemap - no published posts found');
-      continue;
-    }
-
-    // Check global exclusions
-    if (sitemapConfig.excludedPages.includes(route)) continue;
-
-    // Load page configuration
-    const pageConfig = await loadPageSeoConfig(route === '' ? '/' : route);
-
-    // Exclude programmatic SEO content (it has its own dedicated sitemap)
-    if (pageConfig?.metadata?.contentType === 'programmatic-seo') {
-      console.log(`Excluding ${route} from pages sitemap - has dedicated programmatic sitemap`);
-      continue;
-    }
-
-    // Check page-level exclusions
-    if (pageConfig?.sitemap?.exclude === true) continue;
-
-    // Use page config values if available, otherwise fall back to defaults
-    const priority = pageConfig?.sitemap?.priority ?? defaultPriority;
-    const changeFreq = pageConfig?.sitemap?.changeFrequency ?? defaultChangeFreq;
-
-    // Use page-specific last modified date if available
-    const lastModified = pageConfig?.metadata?.lastModified
-      ? new Date(pageConfig.metadata.lastModified)
-      : new Date();
-
-    entries.push({
+    const entry: MetadataRoute.Sitemap[number] = {
       url: `${baseUrl}${route}`,
-      lastModified,
-      changeFrequency: changeFreq as any,
-      priority: priority,
-    });
-  }
+      lastModified: config?.metadata?.lastModified ? new Date(config.metadata.lastModified) : new Date(),
+      changeFrequency: (config?.sitemap?.changeFrequency ?? defaultChangeFreq) as MetadataRoute.Sitemap[number]['changeFrequency'],
+      priority: config?.sitemap?.priority ?? defaultPriority,
+    };
+    return [{ entry, config }];
+  }));
+  return details.flat();
+}
 
-  return entries;
+export async function publicPageRoutes(): Promise<StaticRoute[]> {
+  let routes: StaticRoute[];
+  try {
+    const file = path.join(process.cwd(), 'src', 'lib', 'seo', 'sitemap', 'generated-sitemap-routes.json');
+    const data = JSON.parse(await fs.readFile(file, 'utf-8'));
+    routes = data.staticRoutes.map((item: {route: string; priority: number; changeFrequency: string}) => ({
+      route: item.route,
+      defaultPriority: item.priority,
+      defaultChangeFreq: item.changeFrequency,
+    }));
+  } catch {
+    console.warn('Using fallback sitemap routes');
+    routes = getFallbackStaticRoutes(seoConfig.sitemap);
+  }
+  return routes.filter(({ route }) => route !== '/admin' && !route.startsWith('/admin/'));
 }
 
 // Fallback static routes if dynamic generation fails

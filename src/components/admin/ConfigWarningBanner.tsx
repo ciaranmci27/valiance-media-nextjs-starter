@@ -2,80 +2,56 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { requiredSiteSettings, type SiteIdentity } from '@/lib/admin/site-status';
 
 export default function ConfigWarningBanner() {
   const [showBanner, setShowBanner] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    setIsMounted(true);
-    
-    const checkAndUpdate = () => {
-      // Check if banner was previously dismissed this session
-      const wasDismissed = sessionStorage.getItem('configBannerDismissed');
-      if (wasDismissed) {
-        setDismissed(true);
-        return;
-      }
-      checkConfiguration();
-    };
-    
-    checkAndUpdate();
-    
-    // Re-check when window regains focus (user might have updated config in another tab)
-    const handleFocus = () => {
-      checkAndUpdate();
-    };
-    
-    window.addEventListener('focus', handleFocus);
-
-    // Also re-check periodically (every 30 seconds)
-    const interval = setInterval(checkAndUpdate, 30000);
-
-    return () => {
-      window.removeEventListener('focus', handleFocus);
-      clearInterval(interval);
-    };
-  }, []);
-
-  const checkConfiguration = async () => {
+    let hidden = dismissed;
+    let channel: BroadcastChannel | undefined;
     try {
-      const res = await fetch('/api/admin/config-check');
-      if (res.ok) {
-        const data = await res.json();
-        // Only show banner for critical missing fields (Site URL and Site Name)
-        const criticalWarnings = data.warnings?.filter((w: any) => 
-          w.message.includes('Site URL') || w.message.includes('Site Name')
-        );
-        const shouldShow = criticalWarnings && criticalWarnings.length > 0;
-        setShowBanner(shouldShow);
-        
-        // Dispatch event to notify other components
-        window.dispatchEvent(new CustomEvent('configBannerUpdate', { 
-          detail: { showBanner: shouldShow } 
-        }));
-      }
-    } catch (error) {
-      console.error('Failed to check configuration:', error);
-      setShowBanner(false);
-      window.dispatchEvent(new CustomEvent('configBannerUpdate', { 
-        detail: { showBanner: false } 
-      }));
+      hidden ||= !!sessionStorage.getItem('configBannerDismissed');
+      if (typeof BroadcastChannel !== 'undefined') channel = new BroadcastChannel('siteConfigSaved');
+    } catch {
+      // Storage can be disabled. Same-tab updates still work.
     }
-  };
 
-  // Don't render until mounted to avoid hydration issues
-  if (!isMounted || !showBanner || dismissed) {
-    return null;
-  }
+    const publish = (visible: boolean) => {
+      if (hidden) return;
+      setShowBanner(visible);
+      window.dispatchEvent(new CustomEvent('configBannerUpdate', { detail: { showBanner: visible } }));
+    };
+
+    // These values are part of the site's public config. Only a save can
+    // change them while the admin shell stays mounted.
+    publish(!requiredSiteSettings().complete);
+    const saved = (event: Event) => {
+      const visible = !requiredSiteSettings((event as CustomEvent<SiteIdentity>).detail).complete;
+      publish(visible);
+      channel?.postMessage(visible);
+    };
+    if (channel) channel.onmessage = event => publish(event.data === true);
+    window.addEventListener('siteConfigSaved', saved);
+    return () => {
+      channel?.close();
+      window.removeEventListener('siteConfigSaved', saved);
+    };
+  }, [dismissed]);
+
+  if (!showBanner || dismissed) return null;
 
   const handleDismiss = () => {
     setDismissed(true);
-    sessionStorage.setItem('configBannerDismissed', 'true');
+    try {
+      sessionStorage.setItem('configBannerDismissed', 'true');
+    } catch {
+      // Keep dismissal in memory when storage is unavailable.
+    }
     // Dispatch event to notify other components
-    window.dispatchEvent(new CustomEvent('configBannerUpdate', { 
-      detail: { showBanner: false } 
+    window.dispatchEvent(new CustomEvent('configBannerUpdate', {
+      detail: { showBanner: false }
     }));
   };
 
@@ -101,7 +77,7 @@ export default function ConfigWarningBanner() {
                 <span className="font-medium">Setup Required:</span> Configure your Site Name and Site URL.
               </p>
               <Link
-                href="/admin/seo?section=basic"
+                href="/admin/seo?tab=config&section=basic"
                 className="text-xs sm:text-sm font-medium underline"
                 style={{ color: 'var(--color-warning)' }}
               >

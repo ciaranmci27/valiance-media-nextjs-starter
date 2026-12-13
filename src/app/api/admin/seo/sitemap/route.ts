@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sitemapPages } from '@/lib/seo/sitemap/sitemap-pages';
 import { sitemapBlogPosts } from '@/lib/seo/sitemap/sitemap-blog-posts';
 import { sitemapCategories } from '@/lib/seo/sitemap/sitemap-blog-categories';
-import { seoConfig } from '@/lib/seo/config';
+import { getSiteUrl } from '@/lib/seo/site-url';
+import { sitemapOverview } from '../overview';
 import { requireAuth } from '@/lib/admin/require-auth';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const type = searchParams.get('type');
-    const baseUrl = (seoConfig as any).siteUrl || process.env.NEXT_PUBLIC_SITE_URL || '';
+    const baseUrl = getSiteUrl();
 
     // Get sitemap index
     if (type === 'index') {
@@ -116,13 +117,11 @@ ${categories.map(cat => `  <url>
     }
 
     // Return all sitemap info
-    const [pagesData, blogPostsData, categoriesData] = await Promise.all([
-      sitemapPages(),
-      sitemapBlogPosts(),
-      sitemapCategories(),
-    ]);
+    const { pages: pagesData, blogPosts: blogPostsData, categories: categoriesData, stats } = await sitemapOverview();
 
     return NextResponse.json({
+      config: { siteUrl: baseUrl },
+      totalUrls: stats.sitemapPages,
       sitemaps: {
         pages: {
           count: pagesData.length,

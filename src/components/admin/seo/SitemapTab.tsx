@@ -1,35 +1,23 @@
 'use client';
 
 import AdminBanner from '@/components/admin/ui/AdminBanner';
-import AdminButton from '@/components/admin/ui/AdminButton';
 
 interface SitemapTabProps {
   sitemapData: any;
   seoConfig: any;
 }
 
+const ExternalLinkIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
+  </svg>
+);
+
 export default function SitemapTab({ sitemapData, seoConfig }: SitemapTabProps) {
   const pagesCount = sitemapData?.sitemaps?.pages?.count || 0;
   const postsCount = sitemapData?.sitemaps?.blogPosts?.count || 0;
   const categoriesCount = sitemapData?.sitemaps?.categories?.count || 0;
-  const totalUrls = pagesCount + postsCount + categoriesCount;
-
-  const ExternalLinkIcon = () => (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
-    </svg>
-  );
-
-  const handleDownloadIndex = () => {
-    const sitemapIndex = `<?xml version="1.0" encoding="UTF-8"?>\n<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <sitemap>\n    <loc>${seoConfig?.siteUrl || 'https://yoursite.com'}/sitemap-pages.xml</loc>\n    <lastmod>${new Date().toISOString()}</lastmod>\n  </sitemap>\n  <sitemap>\n    <loc>${seoConfig?.siteUrl || 'https://yoursite.com'}/sitemap-blog-posts.xml</loc>\n    <lastmod>${new Date().toISOString()}</lastmod>\n  </sitemap>\n  <sitemap>\n    <loc>${seoConfig?.siteUrl || 'https://yoursite.com'}/sitemap-blog-categories.xml</loc>\n    <lastmod>${new Date().toISOString()}</lastmod>\n  </sitemap>\n</sitemapindex>`;
-    const blob = new Blob([sitemapIndex], { type: 'text/xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'sitemap.xml';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const totalUrls = sitemapData.totalUrls ?? pagesCount + postsCount + categoriesCount;
 
   return (
     <div className="space-y-6">
@@ -42,7 +30,7 @@ export default function SitemapTab({ sitemapData, seoConfig }: SitemapTabProps) 
           <div className="flex items-center gap-2">
             <span className="dash-status-dot" style={{ background: totalUrls > 0 ? 'var(--color-success)' : 'var(--color-warning)' }} />
             <span style={{ color: 'var(--color-text-primary)', fontSize: '14px', fontWeight: 600 }}>
-              {totalUrls} {totalUrls === 1 ? 'URL' : 'URLs'} indexed
+              {totalUrls} {totalUrls === 1 ? 'URL' : 'URLs'} listed
             </span>
           </div>
         </div>
@@ -98,13 +86,9 @@ export default function SitemapTab({ sitemapData, seoConfig }: SitemapTabProps) 
             >
               View Live Index
             </a>
-            <AdminButton
-              size="sm"
-              variant="secondary"
-              onClick={handleDownloadIndex}
-            >
+            <a href="/sitemap" download="sitemap.xml" className="admin-btn admin-btn-secondary admin-btn-sm">
               Download Index
-            </AdminButton>
+            </a>
           </div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2">

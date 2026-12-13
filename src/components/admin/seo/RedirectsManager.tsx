@@ -18,6 +18,7 @@ export default function RedirectsManager() {
   const { confirm: confirmAction, dialog } = useConfirmationDialog();
   const [redirects, setRedirects] = useState<Redirect[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newRedirect, setNewRedirect] = useState<Partial<Redirect>>({
     from: '',
@@ -35,13 +36,12 @@ export default function RedirectsManager() {
     setIsLoading(true);
     try {
       const response = await fetch('/api/admin/redirects');
-      if (response.ok) {
-        const data = await response.json();
-        setRedirects(data.redirects || []);
-      }
-    } catch (error) {
-      console.error('Error fetching redirects:', error);
-      setError('Failed to load redirects');
+      if (!response.ok) throw new Error('Could not load redirects');
+      const data = await response.json();
+      setRedirects(data.redirects || []);
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -114,6 +114,15 @@ export default function RedirectsManager() {
         <div className="skeleton" style={{ width: '100%', height: '40px', borderRadius: 'var(--radius-lg)' }} />
         <div className="skeleton" style={{ height: '300px', borderRadius: 'var(--radius-xl, 16px)' }} />
       </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <AdminBanner variant="error">
+        Could not load redirects.{' '}
+        <button className="underline" onClick={fetchRedirects}>Try again</button>
+      </AdminBanner>
     );
   }
 

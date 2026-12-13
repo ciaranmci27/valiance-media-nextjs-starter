@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from '@/components/ui/feedback';
 import AdminBanner from '@/components/admin/ui/AdminBanner';
 import AdminButton from '@/components/admin/ui/AdminButton';
 import { Switch } from '@/components/admin/ui/Switch';
@@ -30,6 +31,7 @@ export default function LlmsTab() {
   const [stats, setStats] = useState<LlmsStats>({ indexedPages: 0, indexedPosts: 0 });
   const [knownCrawlers, setKnownCrawlers] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
@@ -53,7 +55,7 @@ export default function LlmsTab() {
     };
     load();
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
   const isDirty = useMemo(() => {
     if (!settings || !original) return false;
@@ -85,16 +87,28 @@ export default function LlmsTab() {
       });
       if (!res.ok) throw new Error('Failed to save');
       const data = await res.json();
-      setSettings(data.settings);
+      setSettings(current => current === settings ? data.settings : current);
       setOriginal(data.settings);
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2000);
-    } catch (err) {
-      console.error('Error saving AI Search settings:', err);
+    } catch {
+      toast.error('Could not save AI Search settings. Your changes are still here.');
     } finally {
       setSaving(false);
     }
   };
+
+  if (!loading && !settings) {
+    return (
+      <AdminBanner variant="error">
+        Could not load AI Search settings.{' '}
+        <button className="underline" onClick={() => {
+          setLoading(true);
+          setAttempt(value => value + 1);
+        }}>Try again</button>
+      </AdminBanner>
+    );
+  }
 
   if (loading || !settings) {
     return (
@@ -224,7 +238,7 @@ export default function LlmsTab() {
       {/* Action bar */}
       <div className="flex items-center justify-between gap-3">
         <div style={{ color: 'var(--color-text-tertiary)', fontSize: '12px' }}>
-          {justSaved ? 'Saved.' : isDirty ? 'You have unsaved changes.' : 'All changes saved.'}
+          {isDirty ? 'You have unsaved changes.' : justSaved ? 'Saved.' : 'All changes saved.'}
         </div>
         <div className="flex items-center gap-2">
           <AdminButton
