@@ -2,6 +2,7 @@
 // Run after npm run build: node scripts/check-pages.mjs / /privacy
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -54,9 +55,21 @@ try {
   } else {
     problems.push(`/admin answered ${admin.status} to ${target}, expected the login page`);
   }
-  const api = await get('/api/admin/dashboard');
-  if (api.status === 401) console.log('ok /api/admin: nothing for visitors');
-  else problems.push(`/api/admin/dashboard answered ${api.status}, expected 401`);
+  // Every admin API, with a dot in the parts that are filled in (it must not pass for a file) and with a letter
+  // written another way.
+  const open = ['/api/admin/login', '/api/admin/auth/logout'];
+  const apis = readdirSync('src/app/api/admin', { recursive: true })
+    .map((name) => `/api/admin/${name.replaceAll('\\', '/')}`)
+    .filter((name) => name.endsWith('/route.ts'))
+    .map((name) => name.slice(0, -'/route.ts'.length).replace(/\[+[^\]]*\]+/g, 'some.page'))
+    .filter((path) => !open.includes(path));
+  const before = problems.length;
+  if (!apis.some((path) => path.includes('.'))) problems.push('No admin API with a filled-in part was found');
+  for (const path of apis.flatMap((path) => [path, path.replace('admin', '%61dmin')])) {
+    const { status } = await get(path);
+    if (status !== 401) problems.push(`${path} answered ${status}, expected 401`);
+  }
+  if (problems.length === before) console.log(`ok /api/admin: nothing for visitors at ${apis.length} addresses`);
   if (!running()) problems.push('The built site stopped during the check');
 } finally {
   if (running()) site.kill();

@@ -67,6 +67,20 @@ function isSupabaseProvider(): boolean {
   return ADMIN_AUTH_PROVIDER === 'supabase';
 }
 
+/**
+ * Whether the sign-in check below covers this path, however it is written: a dot
+ * in it does not make it a file, and /api/%61dmin is /api/admin.
+ */
+function isAdminPath(path: string): boolean {
+  let plain = path;
+  try {
+    plain = decodeURIComponent(path);
+  } catch {
+    // Not valid encoding: judge it as it came.
+  }
+  return /^\/+(api\/+)?admin/i.test(plain);
+}
+
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
 
@@ -149,13 +163,15 @@ export async function proxy(request: NextRequest) {
   // ============================================================================
   // Static Files & Non-Admin API Routes (Pass Through)
   // ============================================================================
+  const isAdmin = isAdminPath(path);
   if (
-    path.startsWith('/_next') ||
-    (path.startsWith('/api') && !path.startsWith('/api/admin')) ||
-    path.includes('.') || // Files with extensions
-    path.startsWith('/favicon') ||
-    path.startsWith('/images') ||
-    path.startsWith('/logos')
+    !isAdmin &&
+    (path.startsWith('/_next') ||
+      path.startsWith('/api') ||
+      path.includes('.') || // Files with extensions
+      path.startsWith('/favicon') ||
+      path.startsWith('/images') ||
+      path.startsWith('/logos'))
   ) {
     return NextResponse.next();
   }
@@ -189,7 +205,7 @@ export async function proxy(request: NextRequest) {
   // ============================================================================
   // Admin Authentication (Security Requirement)
   // ============================================================================
-  if (path.startsWith('/admin') || path.startsWith('/api/admin')) {
+  if (isAdmin) {
     // Skip auth check if auth is disabled (development only, guarded)
     if (DISABLE_ADMIN_AUTH && !isProduction) {
       return supabaseResponse ?? NextResponse.next();
