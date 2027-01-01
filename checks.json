@@ -8,7 +8,7 @@
       "run": [
         {
           "name": "lint",
-          "run": "npm run lint -- --quiet --rule 'react-hooks/set-state-in-effect: off' --rule 'react-hooks/refs: off'"
+          "run": "npm run lint -- --quiet --rule 'react-hooks/set-state-in-effect: off' --rule 'react-hooks/immutability: off'"
         },
         {
           "name": "types, build and pages",

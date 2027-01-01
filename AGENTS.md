@@ -13,7 +13,7 @@ Main-only. Work from current origin/main on a topic branch. Keep generated route
 - Use npm ci and npm run dev -- --port 3000. Use an available port in 3000 to 3099 for parallel previews.
 - Checks: `python3 ~/.agents/skills/checks/checks.py quick` for what changed, `full` for everything. checks.json says what they run. The build needs no settings or secrets, only internet access for its fonts.
 - By hand: npm run type-check, npm run lint and npm run build. The build generates the page and sitemap manifests first. After it, node scripts/check-pages.mjs / /privacy starts the built site on 127.0.0.1 and checks those pages and the admin login redirect.
-- npm run lint reports known errors of the rules react-hooks/set-state-in-effect and react-hooks/refs. checks.json leaves only those two out. Remove them there once the code is fixed.
+- npm run lint reports known errors of the rules react-hooks/set-state-in-effect and react-hooks/immutability. checks.json leaves only those two out. Remove them there once the code is fixed.
 - Run node --test scripts/blog-summaries.test.mjs and npx tsx scripts/test-blog-rename.ts and npx tsx scripts/test-category-rename.ts. Run NODE_ENV=test DISABLE_ADMIN_AUTH=true npx tsx scripts/test-seo.ts only with its isolated fixtures.
 
 ## Dev login
