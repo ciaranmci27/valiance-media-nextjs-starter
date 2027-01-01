@@ -1,0 +1,38 @@
+{
+  "size": "live product",
+  "setup": ["npm ci"],
+  "groups": [
+    {
+      "name": "site",
+      "paths": ["src/**", "public/**"],
+      "run": [
+        {
+          "name": "lint",
+          "run": "npm run lint -- --quiet --rule 'react-hooks/set-state-in-effect: off' --rule 'react-hooks/refs: off'"
+        },
+        {
+          "name": "types, build and pages",
+          "run": "npm run build && node scripts/check-pages.mjs / /privacy",
+          "heavy": true
+        }
+      ]
+    },
+    {
+      "name": "blog and admin",
+      "paths": ["src/app/api/**", "src/lib/**"],
+      "run": [
+        "node --test scripts/blog-summaries.test.mjs",
+        "npx tsx scripts/test-blog-rename.ts",
+        "npx tsx scripts/test-category-rename.ts",
+        "NODE_ENV=test DISABLE_ADMIN_AUTH=true npx tsx scripts/test-seo.ts"
+      ]
+    }
+  ],
+  "nothing": [
+    "docs/**", "**/*.md", "LICENSE", ".gitignore", ".worktreeinclude", ".prettierrc", ".prettierignore"
+  ],
+  "everything": [
+    "package.json", "package-lock.json", "tsconfig.json", "next.config.ts", "eslint.config.mjs",
+    "postcss.config.mjs", "tailwind.config.js", "settings.json", ".env.example", "scripts/**"
+  ]
+}

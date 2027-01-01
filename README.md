@@ -141,7 +141,12 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 - Upload your logo (512x512px or larger recommended)
 - Download and extract files to `public/favicon/`
 
-7. **Run the development server:**
+7. **Set the project's working rules:**
+- In `AGENTS.md`, rewrite `## Ship` for the new site: who approves a release and whether pushing deploys
+- In `checks.json`, the project's first chat picks the `size`: `quick job`, `live product`, or `sensitive data` for a site with payments or customer data
+- Replace `/privacy` in `checks.json` if the new site has no such page
+
+8. **Run the development server:**
 ```bash
 npm run dev
 ```
